@@ -74,6 +74,15 @@ class ParserRegistry:
         """Return the Parser for *file_type*, or None if not yet registered."""
         return self._mapping.get(file_type)
 
+    def register(self, file_type: FileType, parser: "Parser") -> None:
+        """Register or replace the parser for *file_type*.
+
+        Mirrors `ChunkerRegistry.register` — the seam later phases use to
+        wire a parser (e.g. CODE, PDF) from the DI root without this module
+        importing those parser implementations.
+        """
+        self._mapping[file_type] = parser
+
     @classmethod
     def default(cls) -> "ParserRegistry":
         """Build the default registry with text/markdown parsers registered.

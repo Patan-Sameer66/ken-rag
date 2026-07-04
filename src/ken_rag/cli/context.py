@@ -124,10 +124,15 @@ def build_context(
     # Parsers + chunkers
     # ------------------------------------------------------------------
     from ken_rag.parsing.registry import ParserRegistry
+    from ken_rag.parsing.text_parser import TextParser
     from ken_rag.chunking.registry import ChunkerRegistry
+    from ken_rag.chunking.code.code_chunker import CodeChunker
+    from ken_rag.domain.enums import FileType
 
     parser_registry = ParserRegistry.default()
+    parser_registry.register(FileType.CODE, TextParser())
     chunker_registry = ChunkerRegistry.default()
+    chunker_registry.register(FileType.CODE, CodeChunker())
 
     # ------------------------------------------------------------------
     # Retrieval pipeline (hybrid: dense + keyword, RRF-fused)
