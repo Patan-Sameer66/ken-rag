@@ -69,19 +69,42 @@ def _stderr() -> Console:
 # Citation rendering
 # ---------------------------------------------------------------------------
 
-def citation_label(index: int) -> str:
-    """Return the circled digit for *index* (1-based).  Falls back to ``[N]``."""
-    if 1 <= index <= len(_CIRCLED_DIGITS):
+def citation_label(index: int, *, unicode_ok: bool = True) -> str:
+    """Return the circled digit for *index* (1-based).  Falls back to ``[N]``.
+
+    Falls back when *index* exceeds the circled-digit table OR when
+    *unicode_ok* is False (the output stream can't encode the glyph).
+    """
+    if unicode_ok and 1 <= index <= len(_CIRCLED_DIGITS):
         return _CIRCLED_DIGITS[index - 1]
     return f"[{index}]"
 
 
-def format_citation(citation: Citation, index: int) -> str:
+def _console_supports_unicode(con: Console) -> bool:
+    """Return True if *con*'s output stream can encode citation glyphs.
+
+    Rich's own encoding fallback isn't always enough — legacy Windows
+    consoles (cp1252 and similar) raise ``UnicodeEncodeError`` deep in Rich's
+    Win32 renderer when asked to print a circled digit. Probe the stream's
+    actual encoding and fall back to plain ``[N]`` labels rather than crash.
+    """
+    encoding = getattr(con.file, "encoding", None)
+    if not encoding:
+        return True
+    try:
+        _CIRCLED_DIGITS[0].encode(encoding)
+        return True
+    except (UnicodeEncodeError, LookupError):
+        return False
+
+
+def format_citation(citation: Citation, index: int, *, unicode_ok: bool = True) -> str:
     """Return a plain-text citation line for *citation*.
 
-    Format: ``① path:start-end  symbol``
+    Format: ``① path:start-end  symbol`` (or ``[1] path:start-end  symbol``
+    when *unicode_ok* is False).
     """
-    label = citation_label(index)
+    label = citation_label(index, unicode_ok=unicode_ok)
     loc = f"{display_path(citation.file_path)}:{citation.line_start}-{citation.line_end}"
     sym = f"  {citation.symbol_name}" if citation.symbol_name else ""
     return f"{label} {loc}{sym}"
@@ -109,9 +132,10 @@ def print_answer(answer: Answer, *, console: Console | None = None) -> None:
     con.print(answer.text)
 
     if answer.citations:
+        unicode_ok = _console_supports_unicode(con)
         con.print()  # blank separator
         for i, cit in enumerate(answer.citations, start=1):
-            label = citation_label(i)
+            label = citation_label(i, unicode_ok=unicode_ok)
             loc = f"{display_path(cit.file_path)}:{cit.line_start}-{cit.line_end}"
             sym = f"  {cit.symbol_name}" if cit.symbol_name else ""
             # label+symbol in accent, path+range in dim
