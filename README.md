@@ -30,6 +30,10 @@ It is early, but the core loop works today: point it at files, ask questions, ge
 
 Retrieval is hybrid out of the box: it combines vector similarity with keyword matching, so searching for a literal identifier like `getUserToken` actually finds it instead of something that merely sounds related.
 
+Code gets chunked by function and class, not by character count. Python goes through the standard library's own parser; everything else goes through tree-sitter. Either way, a citation reads like `the parse_config function, lines 40-52`, and a function too big for one chunk gets split into pieces that each still carry its signature, instead of losing the context that made it findable in the first place. A file that fails to parse falls back to a plain line-window chunker rather than breaking the index.
+
+`ken ask` also isn't limited to whatever folder you happen to be standing in. Every folder you've ever run `ken add` on is remembered, and a question can pull its answer from any of them at once — correctly cited back to whichever project it actually came from.
+
 ## Requirements
 
 - Python 3.10 or newer
@@ -85,16 +89,16 @@ The query and the documents are always embedded with the same model, and that mo
 
 ## What it handles
 
-Plain text, Markdown, PDF, and source code across the common languages (`.py`, `.js`, `.ts`, `.go`, `.rs`, `.java`, `.c`, `.cpp`, `.rb`, `.php`, and friends).
+Plain text, Markdown, and source code across the common languages (`.py`, `.js`, `.ts`, `.go`, `.rs`, `.java`, `.c`, `.cpp`, `.h`, `.rb`, `.php`). PDF parsing is detected but not wired up yet — a `.pdf` file gets skipped, not mangled.
 
 ## Where it's going
 
 The roadmap, roughly in order:
 
-- Code-aware chunking that splits source by function and class instead of by character count, so a citation can point at "the `parse_config` function" rather than "characters 4000 to 4500."
+- `ken status` and real git awareness: `.gitignore`-respecting indexing, incremental re-index that knows what actually changed instead of re-hashing everything.
 - `ken chat`, a full-screen chat with streaming answers and scrollback.
 - `ken search` to see the raw retrieved chunks with no model in the loop, which is the fastest way to debug retrieval.
-- `ken status`, git awareness, and a one-line install straight from PyPI.
+- PDF parsing, a one-line install straight from PyPI, and a small retro companion you can summon on-screen with a hotkey to ask a question without touching a terminal. That last one is exactly as unnecessary as it sounds, and it's happening anyway.
 
 ## Privacy
 
