@@ -20,9 +20,7 @@ Most local RAG tools are one of two things: a heavy web app you have to run and 
 
 I wanted the thing in between. Something that lives in the terminal, feels like `git`, and is actually good at code, not just PDFs. So citations are first class, the defaults are sane, and it runs entirely on your own hardware through Ollama.
 
-It is early, but the core loop works today: point it at files, ask questions, get grounded answers.
-
-## What you can do right now
+## What it does
 
 - `ken add` indexes a folder or a single file. Re-running only re-embeds what changed, so it stays quick on big trees.
 - `ken ask` retrieves the relevant chunks and answers from them, with citations.
@@ -89,16 +87,7 @@ The query and the documents are always embedded with the same model, and that mo
 
 ## What it handles
 
-Plain text, Markdown, and source code across the common languages (`.py`, `.js`, `.ts`, `.go`, `.rs`, `.java`, `.c`, `.cpp`, `.h`, `.rb`, `.php`). PDF parsing is detected but not wired up yet — a `.pdf` file gets skipped, not mangled.
-
-## Where it's going
-
-The roadmap, roughly in order:
-
-- `ken status` and real git awareness: `.gitignore`-respecting indexing, incremental re-index that knows what actually changed instead of re-hashing everything.
-- `ken chat`, a full-screen chat with streaming answers and scrollback.
-- `ken search` to see the raw retrieved chunks with no model in the loop, which is the fastest way to debug retrieval.
-- PDF parsing, a one-line install straight from PyPI, and a small retro companion you can summon on-screen with a hotkey to ask a question without touching a terminal. That last one is exactly as unnecessary as it sounds, and it's happening anyway.
+Plain text, Markdown, and source code across the common languages (`.py`, `.js`, `.ts`, `.go`, `.rs`, `.java`, `.c`, `.cpp`, `.h`, `.rb`, `.php`). PDF files are skipped.
 
 ## Privacy
 
