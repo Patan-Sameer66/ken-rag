@@ -12,7 +12,9 @@ import typer
 
 from ken_rag.cli.errors import handle_ken_error
 from ken_rag.cli.render import status_spinner
+from ken_rag.config.paths import root_from_db_path
 from ken_rag.domain.errors import KenError
+from ken_rag.registry.global_registry import GlobalRegistry
 
 
 def add_command(
@@ -37,6 +39,12 @@ def add_command(
     except KenError as exc:
         handle_ken_error(exc)
         return  # unreachable — handle_ken_error raises; here for type-checker
+
+    # Register this project root in the global registry so `ken ask` from
+    # other folders can fan out and find it. Success of ingest.run() (no
+    # KenError raised) is the signal, regardless of the returned count.
+    current_root = root_from_db_path(app_ctx.settings.db_path)
+    GlobalRegistry.open_default().register(current_root)
 
     if count == 0:
         typer.echo("No new or changed files to index.")

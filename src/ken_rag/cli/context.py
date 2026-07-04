@@ -145,6 +145,30 @@ def build_context(
     )
 
     # ------------------------------------------------------------------
+    # Global fan-out: merge in every OTHER registered project's index.
+    # Only wraps retrieval_pipeline when other roots actually exist, so the
+    # common case (no other registered projects) has zero added overhead.
+    # ------------------------------------------------------------------
+    from ken_rag.config.paths import root_from_db_path
+    from ken_rag.registry.global_registry import GlobalRegistry
+
+    current_root = root_from_db_path(settings.db_path)
+    other_roots = [
+        r
+        for r in GlobalRegistry.open_default().list_roots()
+        if r.resolve() != current_root.resolve()
+    ]
+    if other_roots:
+        from ken_rag.registry.fanout_retriever import FanOutRetriever
+
+        retrieval_pipeline = FanOutRetriever(
+            primary=retrieval_pipeline,
+            other_roots=other_roots,
+            embedder=embedder,
+            embed_dim=settings.embed_dim,
+        )
+
+    # ------------------------------------------------------------------
     # Assemble pipelines
     # ------------------------------------------------------------------
     ingest = IngestPipeline(
