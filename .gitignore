@@ -9,5 +9,4 @@ build/
 .ken/
 docs/superpowers/
 tests/
-README.md
 ken-rag-spec.md

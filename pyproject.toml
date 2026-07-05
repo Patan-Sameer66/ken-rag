@@ -3,7 +3,33 @@ name = "ken-rag"
 version = "0.1.0"
 description = "RAG that actually understands your code — local, private, lives in your terminal."
 readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "Patan Sameer", email = "patansameer99@gmail.com" }]
 requires-python = ">=3.10"
+keywords = [
+    "rag",
+    "retrieval-augmented-generation",
+    "llm",
+    "ollama",
+    "cli",
+    "local-first",
+    "code-search",
+    "embeddings",
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Topic :: Text Processing :: Indexing",
+]
 dependencies = [
     "typer>=0.12",
     "rich>=13.7",
@@ -17,6 +43,11 @@ dependencies = [
     "pathspec>=0.12",
     "psutil>=6.0",
 ]
+
+[project.urls]
+Homepage = "https://github.com/Patan-Sameer66/ken-rag"
+Repository = "https://github.com/Patan-Sameer66/ken-rag"
+Issues = "https://github.com/Patan-Sameer66/ken-rag/issues"
 
 [project.scripts]
 ken = "ken_rag.cli.app:main"
