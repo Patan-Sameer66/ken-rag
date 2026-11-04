@@ -21,3 +21,6 @@ eval/.cache/
 Thumbs.db
 .vscode/
 .idea/
+
+# Claude Code local state / parallel-session worktrees
+.claude/
