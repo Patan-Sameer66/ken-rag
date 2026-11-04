@@ -1,0 +1,112 @@
+# ken-rag — Interface contracts
+
+> Cross-phase contracts. Changing one = plan mutation (record in PROGRESS "Change log"). All dataclasses `frozen=True`.
+
+## Settings (`ken/config.py`, created complete in P0)
+```python
+@dataclass(frozen=True)
+class OllamaSettings:  host: str; timeout_s: float; keep_alive: str
+@dataclass(frozen=True)
+class EmbedSettings:   model: str; backend: Literal["ollama", "onnx"]; batch_size: int; concurrency: int
+@dataclass(frozen=True)
+class LLMSettings:     model: str; num_ctx: int; answer_reserve_tokens: int
+@dataclass(frozen=True)
+class ChunkSettings:   strategy: Literal["treesitter", "window"]; use_headers: bool; max_tokens: int; prose_overlap: float
+@dataclass(frozen=True)
+class SearchSettings:  k: int; candidates: int; rrf_k: int; rerank: bool; rerank_model: str
+@dataclass(frozen=True)
+class MCPSettings:     snippet_max_lines: int; snippet_max_chars: int; auto_refresh: bool; auto_refresh_max_files: int
+@dataclass(frozen=True)
+class IngestSettings:  max_file_bytes: int; extra_deny: tuple[str, ...]
+@dataclass(frozen=True)
+class Settings:
+    ollama: OllamaSettings; embed: EmbedSettings; llm: LLMSettings; chunk: ChunkSettings
+    search: SearchSettings; mcp: MCPSettings; ingest: IngestSettings
+    tiers: tuple[Tier, ...]; embedder_profiles: Mapping[str, EmbedderProfile]
+    debug: bool; debug_queries: bool
+def load_settings(project_root: Path | None) -> Settings
+```
+
+## Errors (`ken/errors.py`, P0) — each has `.fix: str`
+`KenError` ← `OllamaNotRunning`, `ModelNotPulled`, `NoIndex`, `EmbedderMismatch`, `SchemaMismatch`, `IndexLocked`, `ConfigError`, `ParseError`
+
+## Models (P1)
+```python
+@dataclass(frozen=True)
+class EmbedderProfile: name: str; query_template: str; doc_template: str; max_input_tokens: int
+class Embedder(Protocol):
+    profile: EmbedderProfile
+    def dim(self) -> int: ...
+    def embed_documents(self, texts: Sequence[str]) -> list[list[float]]: ...
+    def embed_query(self, text: str) -> list[float]: ...
+@dataclass(frozen=True)
+class ModelInfo: name: str; context_length: int; supports_tools: bool
+class LLMBackend(Protocol):
+    def info(self) -> ModelInfo: ...
+    def stream(self, messages: Sequence[Message], options: GenOptions) -> Iterator[str]: ...
+    def chat_with_tools(self, messages, tools, options) -> ToolTurn: ...
+@dataclass(frozen=True)
+class HardwareInfo: ram_gb: float; vram_gb: float | None; apple_silicon: bool
+```
+
+## Ingest (P2)
+```python
+@dataclass(frozen=True)
+class SourceFile:
+    rel_path: str            # POSIX, relative to root
+    abs_path: Path; language: str | None; kind: Literal["code", "prose", "pdf", "notebook"]
+    text: str                # normalized LF
+    content_hash: str; mtime: float
+    pages: tuple[tuple[int, int, int], ...] | None   # (page_no, char_start, char_end)
+    cells: tuple[tuple[int, int, int], ...] | None   # (cell_no, line_start, line_end)
+def walk(root: Path, settings: Settings) -> Iterator[SourceFile]
+```
+
+## Chunk (P3a/P3b)
+```python
+@dataclass(frozen=True)
+class Chunk:
+    chunk_id: str            # sha256(rel_path + chunk_index + chunk_hash)[:32]
+    rel_path: str; language: str | None; chunk_index: int
+    text: str                # raw, shown to users
+    embed_text: str          # header + text (what gets embedded)
+    search_text: str         # identifier-split, FTS column
+    chunk_hash: str          # sha256(embed_text)
+    line_start: int; line_end: int
+    page_start: int | None; page_end: int | None; cell: int | None
+    symbol_name: str | None; symbol_type: Literal["function","method","class","module","doc"] | None
+    parent_symbol: str | None; is_fallback: bool
+def chunk_file(f: SourceFile, settings: Settings, profile: EmbedderProfile) -> list[Chunk]
+```
+
+## Store (P4a/P4b)
+LanceDB table `chunks`: all `Chunk` fields + `content_hash`, `vector: fixed_size_list<float32>[dim]` (nullable until embedded).
+```python
+class Index:
+    @classmethod
+    def open(cls, root: Path, settings: Settings) -> "Index"      # raises NoIndex/SchemaMismatch/EmbedderMismatch
+    def add(self, path: Path, progress: Progress | None) -> AddReport
+    def status(self) -> StatusReport          # new/modified/deleted, embedding_pct, fallbacks, warnings
+    def list_files(self) -> list[FileEntry]
+    def vector_search(self, vec, n, filters) -> list[Hit]
+    def fts_search(self, query_text, n, filters) -> list[Hit]
+    def find_symbol(self, name, symbol_type=None) -> list[Hit]
+    def read_lines(self, rel_path, a, b) -> str   # confined to root + ignore rules
+```
+
+## Search (P5)
+```python
+@dataclass(frozen=True)
+class SearchFilters: lang: str | None = None; path_glob: str | None = None; symbol_type: str | None = None
+@dataclass(frozen=True)
+class Explain: vector_rank: int | None; fts_rank: int | None; fused: float; boosts: tuple[str, ...]
+@dataclass(frozen=True)
+class SearchResult:
+    rel_path: str; line_start: int; line_end: int; page: int | None; cell: int | None
+    symbol_name: str | None; symbol_type: str | None; score: float; snippet: str; explain: Explain | None
+@dataclass(frozen=True)
+class SearchResponse: results: tuple[SearchResult, ...]; degraded: bool; stale_files: int; notes: tuple[str, ...]
+def search(index: Index, embedder: Embedder | None, query: str, k: int = 5,
+           filters: SearchFilters = SearchFilters(), explain: bool = False, rerank: bool | None = None) -> SearchResponse
+```
+`--json` output = `SearchResponse` as JSON (schema in `tests/fixtures/search.schema.json`).
