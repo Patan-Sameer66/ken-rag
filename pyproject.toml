@@ -57,3 +57,27 @@ dev = [
     "ruff>=0.17.3",
     "textual-dev>=1.8.0",
 ]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+markers = [
+    "ollama: needs a running Ollama (skipped automatically when unreachable)",
+    "integration: slower tests touching real files/DBs",
+]
+
+[tool.coverage.run]
+source = ["ken"]
+branch = true
+
+[tool.ruff]
+line-length = 110
+target-version = "py310"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+ignore = ["B008", "UP007", "UP045", "RUF001"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["ken"]

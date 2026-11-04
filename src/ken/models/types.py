@@ -20,3 +20,17 @@ class Tier:
     name: str
     min_score: float
     llm: str
+
+
+@dataclass(frozen=True)
+class ModelInfo:
+    name: str
+    context_length: int
+    supports_tools: bool
+
+
+@dataclass(frozen=True)
+class HardwareInfo:
+    ram_gb: float
+    vram_gb: float | None
+    apple_silicon: bool

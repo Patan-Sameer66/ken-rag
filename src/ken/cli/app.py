@@ -29,7 +29,10 @@ from ken.paths import find_project_root
 
 app = typer.Typer(
     name="ken",
-    help="Semantic code search that lives in your terminal — and in your AI agent. Local, private, zero setup.",
+    help=(
+        "Semantic code search that lives in your terminal — and in your AI agent. "
+        "Local, private, zero setup."
+    ),
     add_completion=False,
     pretty_exceptions_enable=False,
 )
