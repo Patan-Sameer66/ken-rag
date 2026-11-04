@@ -11,6 +11,7 @@ import os
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
+from stat import S_ISREG
 
 from ken.config import Settings
 from ken.errors import ParseError
@@ -26,6 +27,9 @@ TEST_DIRS = frozenset(
     {"test", "tests", "__tests__", "testing", "spec", "specs", "example", "examples", "benchmarks"}
 )
 _log = get_logger("ingest.walker")
+_OPEN_FLAGS = (
+    os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+)
 
 
 @dataclass(frozen=True)
@@ -74,7 +78,7 @@ def _discover(root: Path, rules: IgnoreRules, max_bytes: int, skip: SkipHandler)
         for entry in entries:
             rel = f"{rel_dir}/{entry.name}" if rel_dir else entry.name
             if _is_dir(entry):
-                if _accept_dir(entry, rel, dir_rules, skip):
+                if _accept_dir(root, entry, rel, dir_rules, skip):
                     subdirs.append(rel)
                 continue
             candidate = _accept_file(root, entry, rel, dir_rules, max_bytes, skip)
@@ -90,19 +94,24 @@ def _is_dir(entry: os.DirEntry[str]) -> bool:
         return False
 
 
-def _accept_dir(entry: os.DirEntry[str], rel: str, rules: IgnoreRules, skip: SkipHandler) -> bool:
+def _accept_dir(
+    root: Path, entry: os.DirEntry[str], rel: str, rules: IgnoreRules, skip: SkipHandler
+) -> bool:
     if rules.is_ignored(rel, is_dir=True):
         skip(rel + "/", "denied" if rules.is_denied(rel, is_dir=True) else "ignored")
         return False
-    if entry.is_symlink() or _is_junction(entry):
+    if _is_link(entry):
         skip(rel + "/", "symlink dir")
+        return False
+    if not _inside(root / rel, root):  # junctions / reparse points not flagged above (Python < 3.12)
+        skip(rel + "/", "outside root")
         return False
     return True
 
 
-def _is_junction(entry: os.DirEntry[str]) -> bool:
+def _is_link(entry: os.DirEntry[str]) -> bool:
     is_junction = getattr(entry, "is_junction", None)  # Python 3.12+
-    return bool(is_junction()) if is_junction is not None else False
+    return entry.is_symlink() or (bool(is_junction()) if is_junction is not None else False)
 
 
 def _accept_file(
@@ -112,8 +121,8 @@ def _accept_file(
         skip(rel, "denied" if rules.is_denied(rel, is_dir=False) else "ignored")
         return None
     abs_path = root / rel
-    if entry.is_symlink() and not _inside(abs_path, root):
-        skip(rel, "symlink outside root")
+    if _is_link(entry):  # never follow file links: in-root links could alias denied files (.env, .git/*)
+        skip(rel, "symlink")
         return None
     if filters.is_junk_file(rel):
         skip(rel, "junk")
@@ -123,9 +132,12 @@ def _accept_file(
         skip(rel, "unsupported")
         return None
     try:
-        stat = entry.stat()
+        stat = entry.stat(follow_symlinks=False)
     except OSError as exc:
         skip(rel, f"unreadable: {exc.strerror or exc}")
+        return None
+    if not S_ISREG(stat.st_mode):  # FIFOs / devices would block or never end
+        skip(rel, "not a regular file")
         return None
     if filters.too_large(stat.st_size, max_bytes):
         skip(rel, f"too large: {stat.st_size} bytes")
@@ -173,6 +185,10 @@ def _load(candidate: _Candidate, max_bytes: int, skip: SkipHandler) -> SourceFil
     except ParseError as exc:
         skip(rel, f"parse error: {exc.message}")
         return None
+    except Exception as exc:  # contract: one hostile file never aborts the walk; reported, not swallowed
+        _log.warning("unexpected parser failure on %s", rel, exc_info=True)
+        skip(rel, f"parse error: unexpected {type(exc).__name__}")
+        return None
     if not parsed.text.strip():
         skip(rel, "empty")
         return None
@@ -194,6 +210,9 @@ def _load(candidate: _Candidate, max_bytes: int, skip: SkipHandler) -> SourceFil
 
 def _read_capped(path: Path, cap: int) -> bytes | None:
     """File bytes, or None if the file is larger than `cap` (re-checked here: it may have grown)."""
-    with open(os_path(path), "rb") as fh:
+    fd = os.open(os_path(path), _OPEN_FLAGS)  # O_NOFOLLOW/O_NONBLOCK where available: no link/FIFO races
+    with os.fdopen(fd, "rb") as fh:
+        if not S_ISREG(os.fstat(fh.fileno()).st_mode):
+            raise OSError(f"{path.name} is not a regular file")
         data = fh.read(cap + 1)
     return None if len(data) > cap else data

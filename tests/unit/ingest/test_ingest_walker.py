@@ -202,23 +202,78 @@ def test_unreadable_file_is_skipped_not_fatal(tmp_path: Path, monkeypatch: pytes
     assert skips["a.md"].startswith("unreadable")
 
 
-def test_symlinks_outside_root_are_skipped(tmp_path: Path) -> None:
+def _symlink_tree(tmp_path: Path) -> Path:
     outside = tmp_path / "outside"
     outside.mkdir()
     (outside / "secret.md").write_text("# outside\n", encoding="utf-8")
     root = tmp_path / "root"
     root.mkdir()
     (root / "inside.md").write_text("# in\n", encoding="utf-8")
+    (root / ".env").write_text("TOKEN=abc\n", encoding="utf-8")
     try:
         (root / "link.md").symlink_to(outside / "secret.md")
         (root / "linkdir").symlink_to(outside, target_is_directory=True)
         (root / "alias.md").symlink_to(root / "inside.md")
+        (root / "notes.md").symlink_to(root / ".env")  # in-root link to a denied file
     except OSError:
         pytest.skip("symlinks not permitted on this host")
+    return root
+
+
+def test_all_symlinks_are_skipped(tmp_path: Path) -> None:
+    root = _symlink_tree(tmp_path)
     skips: dict[str, str] = {}
     names = {f.rel_path for f in walk(root, _settings(), on_skip=skips.__setitem__)}
-    assert names == {"inside.md", "alias.md"}
-    assert skips == {"link.md": "symlink outside root", "linkdir/": "symlink dir"}
+    assert names == {"inside.md"}
+    assert skips == {
+        ".env": "denied",
+        "link.md": "symlink",
+        "alias.md": "symlink",
+        "notes.md": "symlink",
+        "linkdir/": "symlink dir",
+    }
+
+
+def test_dir_resolving_outside_root_is_skipped_even_if_not_flagged_as_link(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Python < 3.12 has no DirEntry.is_junction(): the realpath check must catch junctions on its own.
+    from ken.ingest import walker
+
+    root = _symlink_tree(tmp_path)
+    monkeypatch.setattr(walker, "_is_link", lambda entry: False)
+    skips: dict[str, str] = {}
+    names = {f.rel_path for f in walk(root, _settings(), on_skip=skips.__setitem__)}
+    assert "linkdir/secret.md" not in names
+    assert skips["linkdir/"] == "outside root"
+
+
+def test_unexpected_parser_crash_is_skipped_not_fatal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from ken.ingest import walker
+
+    (tmp_path / "a.md").write_text("# a\n", encoding="utf-8")
+    (tmp_path / "b.md").write_text("# b\n", encoding="utf-8")
+    real = walker.parsers.parse
+
+    def crashy(rel: str, data: bytes) -> object:
+        if rel == "a.md":
+            raise RuntimeError("boom")
+        return real(rel, data)
+
+    monkeypatch.setattr(walker.parsers, "parse", crashy)
+    skips: dict[str, str] = {}
+    assert [f.rel_path for f in walk(tmp_path, _settings(), on_skip=skips.__setitem__)] == ["b.md"]
+    assert skips["a.md"].startswith("parse error")
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no FIFOs on this platform")
+def test_fifo_is_skipped(tmp_path: Path) -> None:
+    os.mkfifo(tmp_path / "pipe.py")  # type: ignore[attr-defined]
+    skips: dict[str, str] = {}
+    assert list(walk(tmp_path, _settings(), on_skip=skips.__setitem__)) == []
+    assert skips == {"pipe.py": "not a regular file"}
 
 
 def test_root_is_resolved_and_must_be_dir(tmp_path: Path) -> None:

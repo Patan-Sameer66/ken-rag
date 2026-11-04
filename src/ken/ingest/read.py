@@ -13,6 +13,7 @@ WIN_MAX_PATH = 240  # leave headroom below MAX_PATH (260) for the file name
 _LONG_PREFIX = "\\\\?\\"
 PREFERRED_LEGACY = frozenset({"cp1252", "latin_1", "iso8859_15"})
 LEGACY_CHAOS_SLACK = 0.1
+DETECT_SAMPLE_BYTES = 64 * 1024
 
 
 def decode(data: bytes) -> str | None:
@@ -31,15 +32,20 @@ def decode(data: bytes) -> str | None:
 
 def _guess(data: bytes) -> str | None:
     """charset-normalizer, biased to Windows-1252/Latin-1 on near-ties (short texts are ambiguous)."""
-    results = list(from_bytes(data))
+    results = list(from_bytes(data[:DETECT_SAMPLE_BYTES]))  # sample: detection on 1 MB can take seconds
     if not results:
         return None
     best_chaos = min(m.chaos for m in results)
+    chosen = min(results, key=lambda m: m.chaos).encoding
     for match in results:
         candidates = {match.encoding, *match.could_be_from_charset}
         if match.chaos <= best_chaos + LEGACY_CHAOS_SLACK and candidates & PREFERRED_LEGACY:
-            return str(match)
-    return str(min(results, key=lambda m: m.chaos))
+            chosen = match.encoding
+            break
+    try:
+        return data.decode(chosen, errors="replace")
+    except LookupError:
+        return None
 
 
 def normalize(text: str) -> str:

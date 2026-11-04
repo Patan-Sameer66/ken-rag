@@ -74,3 +74,41 @@ def test_large_input_is_fast() -> None:
     started = time.perf_counter()
     scan_secrets(text)
     assert time.perf_counter() - started < 2.0
+
+
+def test_private_key_finding_covers_body_until_end_marker() -> None:
+    body = "MIIE" + "A" * 300
+    text = "-----BEGIN " + "PRIVATE KEY-----\n" + body + "\n-----END " + "PRIVATE KEY-----\nafter\n"
+    (finding,) = scan_secrets(text)
+    assert body in text[finding.start : finding.end]
+    assert text[finding.end :] == "\nafter\n"
+
+
+def test_private_key_without_end_marker_extends_to_bound() -> None:
+    text = "-----BEGIN " + "RSA PRIVATE KEY-----\n" + "B" * 100
+    (finding,) = scan_secrets(text)
+    assert finding.end == len(text)
+
+
+@pytest.mark.parametrize(
+    ("text", "kind"),
+    [
+        ("glpat-" + "a1b2c3d4e5f6g7h8i9j0", "gitlab_token"),
+        ("npm_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8", "npm_token"),
+        ("hf_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7", "huggingface_token"),
+        ("xapp-" + "1-A0123456789-1234567890-abcdef", "slack_token"),
+        ("AKIAIOSFODNN7EXAMPLE_suffix", "aws_access_key"),
+    ],
+)
+def test_extra_token_formats(text: str, kind: str) -> None:
+    assert [f.kind for f in scan_secrets(text)] == [kind]
+
+
+def test_many_unterminated_key_headers_are_fast() -> None:
+    import time
+
+    text = ("-----BEGIN " + "PRIVATE KEY-----\n") * 35_000  # ~1 MB, no END markers
+    started = time.perf_counter()
+    findings = scan_secrets(text)
+    assert len(findings) == 35_000
+    assert time.perf_counter() - started < 3.0

@@ -18,8 +18,11 @@ def parse(rel_path: str, data: bytes) -> Parsed:
     if detected is None:
         raise ParseError(f"{rel_path}: unsupported file type", "The file is skipped.")
     kind, language = detected
-    if kind == "pdf":
-        return parse_pdf(rel_path, data)
-    if kind == "notebook":
-        return parse_notebook(rel_path, data)
-    return parse_text(rel_path, data, kind, language)
+    try:
+        if kind == "pdf":
+            return parse_pdf(rel_path, data)
+        if kind == "notebook":
+            return parse_notebook(rel_path, data)
+        return parse_text(rel_path, data, kind, language)
+    except (RecursionError, MemoryError, ValueError, TypeError) as exc:  # hostile input, e.g. deep JSON
+        raise ParseError(f"{rel_path}: unparseable ({type(exc).__name__})", "The file is skipped.") from exc

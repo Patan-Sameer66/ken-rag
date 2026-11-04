@@ -46,3 +46,12 @@ def test_long_path_prefix_on_windows() -> None:
 def test_long_unc_path_prefix() -> None:
     unc = "\\\\server\\share\\" + "d" * 300
     assert read.os_path(Path(unc), platform="win32").startswith("\\\\?\\UNC\\server")
+
+
+def test_large_legacy_file_decodes_from_sample_quickly() -> None:
+    import time
+
+    text = "Le café du coin sert un très bon crème brûlée, à côté de l'hôtel.\n" * 15_000  # ~1 MB
+    started = time.perf_counter()
+    assert read.decode(text.encode("latin-1")) == text
+    assert time.perf_counter() - started < 3.0

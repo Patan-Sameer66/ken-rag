@@ -6,7 +6,6 @@ but never a deny-listed (secret-bearing) path. Deny matching is case-insensitive
 
 from __future__ import annotations
 
-import codecs
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -14,6 +13,8 @@ from pathlib import Path
 from pathspec import GitIgnoreSpec
 
 from ken.ingest.filters import is_junk_dir
+from ken.ingest.ignore_file import load_ignore_file as _load
+from ken.ingest.ignore_file import safe_lines
 from ken.ingest.parsers.languages import detect
 from ken.log import get_logger
 
@@ -53,6 +54,34 @@ DENY_PATTERNS: tuple[str, ...] = (
 # Name-only secret patterns: files only, and never source code (code is regex-scanned for keys instead;
 # otherwise `secrets.py` or `CredentialsManager.java` would silently vanish from the index).
 SECRET_NAME_PATTERNS: tuple[str, ...] = ("credentials*", "secrets.*")
+# Only general-purpose languages are exempt; secrets.sh / credentials.ps1 / secrets.sql are usually config.
+NAME_DENY_EXEMPT_LANGUAGES = frozenset(
+    {
+        "python",
+        "javascript",
+        "typescript",
+        "tsx",
+        "go",
+        "rust",
+        "java",
+        "c",
+        "cpp",
+        "ruby",
+        "php",
+        "csharp",
+        "kotlin",
+        "swift",
+        "scala",
+        "dart",
+        "elixir",
+        "haskell",
+        "julia",
+        "lua",
+        "r",
+        "vue",
+        "svelte",
+    }
+)
 GITIGNORE = ".gitignore"
 KENIGNORE = ".kenignore"
 _log = get_logger("ingest.ignore")
@@ -73,7 +102,7 @@ class IgnoreRules:
     def for_root(
         cls, root: Path, extra_deny: Sequence[str] = (), toplevel: Path | None = None
     ) -> IgnoreRules:
-        deny = GitIgnoreSpec.from_lines(p.lower() for p in (*DENY_PATTERNS, *extra_deny))
+        deny = GitIgnoreSpec.from_lines(p.lower() for p in (*DENY_PATTERNS, *_extra(extra_deny)))
         top, prefix = _top_and_prefix(root, toplevel)
         git_specs: list[_Scoped] = []
         if toplevel is not None:
@@ -114,7 +143,7 @@ class IgnoreRules:
         if is_dir or not self.name_deny.match_file(lowered):
             return False
         detected = detect(rel_path)
-        return detected is None or detected[0] != "code"
+        return detected is None or detected[1] not in NAME_DENY_EXEMPT_LANGUAGES
 
     def is_ignored(self, rel_path: str, is_dir: bool) -> bool:
         if self.is_denied(rel_path, is_dir):
@@ -158,19 +187,12 @@ def _ancestors(top: Path, prefix: str) -> list[tuple[str, Path]]:
     return [("/".join(parts[:i]), top.joinpath(*parts[:i])) for i in range(len(parts))]
 
 
-def _load(path: Path) -> GitIgnoreSpec | None:
-    try:
-        if not path.is_file():
-            return None
-        data = path.read_bytes()
-    except OSError as exc:
-        _log.warning("cannot read %s: %s", path, exc)
-        return None
-    lines = _decode(data).splitlines()
-    return GitIgnoreSpec.from_lines(lines) if any(line.strip() for line in lines) else None
-
-
-def _decode(data: bytes) -> str:
-    if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
-        return data.decode("utf-16", errors="replace")
-    return data.decode("utf-8-sig", errors="replace")
+def _extra(extra_deny: Sequence[str]) -> list[str]:
+    """User deny patterns; `!` negations are rejected so they cannot re-enable built-in denies."""
+    positive = []
+    for pattern in extra_deny:
+        if pattern.lstrip().startswith("!"):
+            _log.warning("ingest.extra_deny: negation %r ignored (deny list can only grow)", pattern)
+        else:
+            positive.append(pattern)
+    return safe_lines(positive, "ingest.extra_deny")

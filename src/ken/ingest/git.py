@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 from dataclasses import dataclass
@@ -44,14 +45,16 @@ def _run(exe: str, cwd: Path, *args: str) -> str | None:
     """Run a read-only git command; return stripped stdout or None on any failure."""
     try:
         proc = subprocess.run(
-            [exe, "-C", str(cwd), *args],
+            [exe, "-c", "core.fsmonitor=false", "-C", str(cwd), *args],
             capture_output=True,
-            text=True,
+            encoding="utf-8",  # git prints paths as UTF-8 on every OS, not in the locale codepage
+            errors="surrogateescape",
             timeout=GIT_TIMEOUT_S,
             check=False,
             stdin=subprocess.DEVNULL,
+            env={**os.environ, "GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0"},
         )
-    except (OSError, subprocess.SubprocessError) as exc:
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
         _log.debug("git %s failed: %s", args[0], exc)
         return None
     out = proc.stdout.strip()

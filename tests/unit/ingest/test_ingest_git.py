@@ -67,3 +67,12 @@ def test_repo_without_commits_has_no_head(tmp_path: Path) -> None:
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     info = git.repo_info(tmp_path)
     assert info.is_repo and info.head is None
+
+
+@needs_git
+def test_non_ascii_repo_path(tmp_path: Path) -> None:
+    repo = tmp_path / "café-проект"
+    repo.mkdir()
+    _init_repo(repo)
+    info = git.repo_info(repo)
+    assert info.toplevel is not None and info.toplevel.resolve() == repo.resolve()

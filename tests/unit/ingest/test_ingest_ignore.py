@@ -143,3 +143,52 @@ def test_unreadable_ignore_file_is_skipped(tmp_path: Path) -> None:
     (tmp_path / ".gitignore").write_bytes(b"\xff\xfe*.log\n")
     rules = _rules(tmp_path)  # must not raise
     assert not rules.is_ignored("a.py", is_dir=False)
+
+
+# --- hardening (security review) ---
+
+
+def test_pathological_patterns_are_dropped(tmp_path: Path) -> None:
+    lines = ["a/**/" * 4 + "z", "*a*a*b", "x" * 600, "*.log"]
+    (tmp_path / ".gitignore").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    rules = _rules(tmp_path)
+    assert rules.is_ignored("x.log", is_dir=False)  # sane line kept
+    assert not rules.is_ignored("a/a/a/a/z", is_dir=False)  # 4x ** dropped
+    assert not rules.is_ignored("aab", is_dir=False)  # 3 stars in one segment dropped
+
+
+def test_common_patterns_still_allowed(tmp_path: Path) -> None:
+    (tmp_path / ".gitignore").write_text("**/build/**/*.o\n*.min.*\n**/tmp/**\n", encoding="utf-8")
+    rules = _rules(tmp_path)
+    assert rules.is_ignored("a/build/x/y.o", is_dir=False)
+    assert rules.is_ignored("app.min.js", is_dir=False)
+    assert rules.is_ignored("q/tmp/z.py", is_dir=False)
+
+
+def test_oversized_ignore_file_is_skipped(tmp_path: Path) -> None:
+    (tmp_path / ".gitignore").write_text("*.py\n" + "#" * 70_000 + "\n", encoding="utf-8")
+    assert not _rules(tmp_path).is_ignored("a.py", is_dir=False)
+
+
+def test_malicious_gitignore_cannot_stall_matching(tmp_path: Path) -> None:
+    import time
+
+    evil = ["a/**/" * n + "z" for n in range(4, 20)] + ["*a" * n + "b" for n in range(3, 20)]
+    (tmp_path / ".gitignore").write_text("\n".join(evil) + "\n", encoding="utf-8")
+    rules = _rules(tmp_path)
+    started = time.perf_counter()
+    for depth in range(1, 40):
+        rules.is_ignored("a/" * depth + "a" * 200, is_dir=False)
+    assert time.perf_counter() - started < 1.0
+
+
+def test_extra_deny_negation_cannot_unblock_builtin(tmp_path: Path) -> None:
+    rules = _rules(tmp_path, ("!.env", "!id_rsa", "*.csv"))
+    assert rules.is_denied(".env", is_dir=False)
+    assert rules.is_denied("id_rsa", is_dir=False)
+    assert rules.is_denied("x.csv", is_dir=False)
+
+
+@pytest.mark.parametrize("rel", ["secrets.sh", "credentials.ps1", "secrets.sql", "credentials.bash"])
+def test_secret_names_in_script_languages_are_denied(tmp_path: Path, rel: str) -> None:
+    assert _rules(tmp_path).is_denied(rel, is_dir=False)

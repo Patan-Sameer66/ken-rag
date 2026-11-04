@@ -118,3 +118,24 @@ def test_broken_notebook_raises(data: bytes) -> None:
 def test_unsupported_parse_raises() -> None:
     with pytest.raises(ParseError):
         parsers.parse("logo.png", b"\x89PNG")
+
+
+def test_deeply_nested_notebook_json_is_parse_error() -> None:
+    with pytest.raises(ParseError):
+        parsers.parse("evil.ipynb", b"[" * 100_000)
+
+
+def test_pdf_page_cap(monkeypatch: pytest.MonkeyPatch) -> None:
+    from ken.ingest.parsers import pdf
+
+    monkeypatch.setattr(pdf, "MAX_PAGES", 1)
+    with pytest.raises(ParseError, match="pages"):
+        parsers.parse("two_pages.pdf", (FIXTURES / "two_pages.pdf").read_bytes())
+
+
+def test_pdf_text_cap(monkeypatch: pytest.MonkeyPatch) -> None:
+    from ken.ingest.parsers import pdf
+
+    monkeypatch.setattr(pdf, "MAX_TEXT_CHARS", 10)
+    with pytest.raises(ParseError, match="text"):
+        parsers.parse("two_pages.pdf", (FIXTURES / "two_pages.pdf").read_bytes())
