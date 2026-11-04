@@ -43,6 +43,9 @@
 - 2026-11-04: Spec v3 written (fixes, swappable models, quality + speed upgrades, testing/VMs).
 - 2026-11-04: Local-git direct mode; checkpoint = commit per task + `phase-X-done` tag.
 - 2026-11-04: PDF via pypdf (license); fastembed downloads explicit-only.
+- 2026-11-04 (P0): per-language tree-sitter wheels instead of language-pack (it downloads grammars at runtime).
+- 2026-11-04 (P0) LanceDB 0.41 probe: native FTS (`use_tantivy=False`) also matches rows added after index build (flat search on unindexed part) → refresh is perf-only, not correctness; nullable `vector` + `where("vector IS NOT NULL", prefilter=True)` works; `merge_insert("chunk_id")` works; each write adds a version → cleanup needed.
+- 2026-11-04 (P0): `uv` needs `UV_SYSTEM_CERTS=1` on this host (TLS interception).
 
 ## Change log (plan mutations)
 - 2026-11-04 rev 2: adversarial review applied — split P3/P4/P6/P12/P13; added INTERFACES.md, HUMAN-GATEs, numeric P6 gate, LanceDB FTS refresh/merge_insert, Windows-safe reindex swap, MCP stdout safety, dirty-tree resume step.

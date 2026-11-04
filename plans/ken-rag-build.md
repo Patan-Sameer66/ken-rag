@@ -38,7 +38,9 @@
 
 - Host Python 3.14 → pin `requires-python = ">=3.10,<3.14"`, dev `uv python pin 3.12`. Re-check wheels in P13c, widen if possible.
 - **PDF: `pypdf` (BSD)** — PyMuPDF is AGPL, incompatible with MIT. (spec v3 B.11 updated)
-- Pin exact versions of `lancedb`, `tree-sitter`, `tree-sitter-language-pack` in P0; smoke test guards API drift (tree-sitter 0.25 Query/QueryCursor API).
+- Pin exact versions of `lancedb`, `tree-sitter`, `mcp` in P0; smoke test guards API drift (tree-sitter 0.26 Query/QueryCursor API).
+- **Grammars: per-language wheels** (`tree-sitter-python`, `-javascript`, `-typescript`, `-go`, `-rust`, `-java`, `-c`, `-cpp`, `-ruby`, `-php`). `tree-sitter-language-pack` 1.x downloads grammars at runtime → breaks offline claim; rejected (P0, 2026-11-04).
+- TLS on this host needs `UV_SYSTEM_CERTS=1` (AV/proxy intercepts HTTPS).
 - Windows process pools use `spawn`: tree-sitter parsers built in a worker initializer (not pickled). No process pool inside MCP mode.
 - fastembed models download from HuggingFace → only via explicit `ken model pull --onnx <name>`; runtime sets offline mode; network-block test must still pass.
 
