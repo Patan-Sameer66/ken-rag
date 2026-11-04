@@ -82,6 +82,36 @@ def test_git_ancestor_gitignore_applies_to_subdir_root(tmp_path: Path) -> None:
     assert skips == {"skip.py": "ignored"}
 
 
+def test_ken_and_vcs_dirs_always_skipped_even_with_kenignore_negation(tmp_path: Path) -> None:
+    root = tmp_path / "proj"
+    for rel in (
+        ".ken/meta.json.md",
+        ".ken/debug.log.md",
+        "sub/.ken/cache/notes.md",
+        ".git/HEAD.md",
+        "sub/deep/.git/config.md",
+        "vendor_x/.hg/store.md",
+        "a/.svn/entries.md",
+        "sub/keep.md",
+    ):
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("# x\n", encoding="utf-8")
+    negations = "!.ken/\n!.git/\n!**/.ken/\n!**/.git/\n!.hg/\n!.svn/\n"
+    (root / ".kenignore").write_text(negations, encoding="utf-8")
+    (root / ".gitignore").write_text("!.ken/\n", encoding="utf-8")
+    files, skips = _run(root)
+    assert set(files) == {"sub/keep.md"}
+    assert {k: v for k, v in skips.items() if v == "denied"} == {
+        ".ken/": "denied",
+        ".git/": "denied",
+        "sub/.ken/": "denied",
+        "sub/deep/.git/": "denied",
+        "vendor_x/.hg/": "denied",
+        "a/.svn/": "denied",
+    }
+
+
 def test_crlf_normalized_and_hash_matches_lf(tree: Path) -> None:
     files, _ = _run(tree)
     win = files["src/windows.py"]

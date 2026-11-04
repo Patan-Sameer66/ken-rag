@@ -55,6 +55,7 @@
 - [x] P2.7 `ingest/walker.py`: `walk(root, settings, on_skip=None)` (extra optional callback; reasons: denied, ignored, junk, unsupported, too large, binary, generated, empty, parse error, unreadable, symlink dir, symlink outside root). Skipped dirs reported once as `dir/`. Symlinked dirs/junctions never entered; file symlinks only if target inside root. Size re-checked while reading. Generated-marker skip applies to code only. Empty files (e.g. bare `__init__.py`) skipped. Priority: code → docs → tests/examples (dir names + `test_*`, `*_test`, `.spec`/`.test`), mtime desc, then path.
 - Deviation from spec B.8 literal: `secrets.*` / `credentials*` deny only non-code files (smoke run on this repo dropped `src/ken/ingest/secrets.py`); code is still regex-scanned (P3b drops chunks). PDFs share the 1 MB `max_file_bytes` cap (config).
 - Verify fixture tree is built at test time (`tests/unit/ingest/ingest_tree.py`): committed `.gitignore`s would apply to this repo, `.gitattributes eol=lf` would rewrite CRLF/latin-1 bytes, and `.env`/`id_rsa` would trip scanners. Smoke: walking this repo = 61 files in 0.3 s.
+- Addendum (from coordinating session): `.ken/`, `.git/`, `.hg/`, `.svn/` always skipped at any depth via the absolute deny layer; `.kenignore`/`.gitignore` negation cannot re-include them (test `test_ken_and_vcs_dirs_always_skipped_even_with_kenignore_negation`).
 
 ## Decisions log
 - 2026-11-04: Spec v3 written (fixes, swappable models, quality + speed upgrades, testing/VMs).
