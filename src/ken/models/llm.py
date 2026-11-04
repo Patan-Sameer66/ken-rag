@@ -8,12 +8,9 @@ from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
 from ken.config import Settings
-from ken.errors import KenError
+from ken.errors import KenError, OllamaRequestFailed
 from ken.models.ollama import OllamaClient
 from ken.models.types import HardwareInfo, ModelInfo
-
-# Spec invariant: generation never runs with a tiny context when the model can do better.
-MIN_NUM_CTX = 8192
 
 Role = Literal["system", "user", "assistant", "tool"]
 
@@ -64,8 +61,8 @@ class LLMBackend(Protocol):
     ) -> ToolTurn: ...
 
 
-def resolve_num_ctx(model_context: int, configured: int, floor: int = MIN_NUM_CTX) -> int:
-    """min(model max, configured), raised to `floor` when the model supports it."""
+def resolve_num_ctx(model_context: int, configured: int, floor: int) -> int:
+    """min(model max, configured), raised to `floor` ([llm].min_num_ctx) when the model supports it."""
     if model_context <= 0:
         return max(configured, floor)
     value = min(model_context, configured)
@@ -75,12 +72,33 @@ def resolve_num_ctx(model_context: int, configured: int, floor: int = MIN_NUM_CT
 
 
 class OllamaLLM:
-    def __init__(self, client: OllamaClient, model: str, *, configured_num_ctx: int, keep_alive: str) -> None:
+    def __init__(
+        self,
+        client: OllamaClient,
+        model: str,
+        *,
+        configured_num_ctx: int,
+        min_num_ctx: int,
+        keep_alive: str,
+        owns_client: bool = False,
+    ) -> None:
         self.model = model
         self._client = client
         self._configured_num_ctx = configured_num_ctx
+        self._min_num_ctx = min_num_ctx
         self._keep_alive = keep_alive
+        self._owns_client = owns_client
         self._info: ModelInfo | None = None
+
+    def close(self) -> None:
+        if self._owns_client:
+            self._client.close()
+
+    def __enter__(self) -> OllamaLLM:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
 
     def info(self) -> ModelInfo:
         if self._info is None:
@@ -89,16 +107,18 @@ class OllamaLLM:
         return self._info
 
     def num_ctx(self) -> int:
-        return resolve_num_ctx(self.info().context_length, self._configured_num_ctx)
+        return resolve_num_ctx(self.info().context_length, self._configured_num_ctx, self._min_num_ctx)
 
     def stream(self, messages: Sequence[Message], options: GenOptions | None = None) -> Iterator[str]:
         payload = self._payload(messages, options or GenOptions(), stream=True)
         for event in self._client.stream("/api/chat", payload, model=self.model):
-            piece = event.get("message", {}).get("content", "")
+            message = event.get("message")
+            piece = message.get("content", "") if isinstance(message, dict) else ""
             if piece:
                 yield piece
             if event.get("done"):
                 return
+        raise OllamaRequestFailed(f"Ollama stream ended before completion ({self.model})")
 
     def chat_with_tools(
         self, messages: Sequence[Message], tools: Sequence[ToolSpec], options: GenOptions | None = None
@@ -110,9 +130,12 @@ class OllamaLLM:
             )
         payload = self._payload(messages, options or GenOptions(), stream=False)
         payload["tools"] = [_tool_json(t) for t in tools]
-        message = self._client.post("/api/chat", payload, model=self.model).get("message", {})
-        calls = tuple(_parse_tool_call(c) for c in message.get("tool_calls") or ())
-        return ToolTurn(content=message.get("content", ""), tool_calls=calls)
+        message = self._client.post("/api/chat", payload, model=self.model).get("message")
+        if not isinstance(message, dict):
+            raise OllamaRequestFailed(f"Ollama chat response had no message ({self.model})")
+        raw_calls = message.get("tool_calls") or ()
+        calls = tuple(_parse_tool_call(c) for c in raw_calls if isinstance(c, dict))
+        return ToolTurn(content=str(message.get("content") or ""), tool_calls=calls)
 
     def _payload(self, messages: Sequence[Message], options: GenOptions, *, stream: bool) -> dict[str, Any]:
         opts: dict[str, Any] = {"num_ctx": options.num_ctx or self.num_ctx(), "temperature": options.temperature}
@@ -145,7 +168,9 @@ def create_llm(
         client or OllamaClient.from_settings(settings.ollama),
         resolve_llm_model(settings, hardware),
         configured_num_ctx=settings.llm.num_ctx,
+        min_num_ctx=settings.llm.min_num_ctx,
         keep_alive=settings.ollama.keep_alive,
+        owns_client=client is None,
     )
 
 
@@ -166,11 +191,15 @@ def _tool_json(tool: ToolSpec) -> dict[str, Any]:
 
 
 def _parse_tool_call(raw: Mapping[str, Any]) -> ToolCall:
-    function = raw.get("function", {})
-    arguments = function.get("arguments", {})
+    function = raw.get("function")
+    if not isinstance(function, dict):
+        return ToolCall(name="", arguments={"_raw": raw})
+    arguments: Any = function.get("arguments", {})
     if isinstance(arguments, str):  # some models return JSON-encoded arguments
         try:
             arguments = json.loads(arguments) if arguments.strip() else {}
         except json.JSONDecodeError:
             arguments = {"_raw": arguments}
-    return ToolCall(name=str(function.get("name", "")), arguments=dict(arguments))
+    if not isinstance(arguments, dict):
+        arguments = {"_raw": arguments}
+    return ToolCall(name=str(function.get("name", "")), arguments=arguments)

@@ -9,7 +9,7 @@ class OllamaSettings:  host: str; timeout_s: float; keep_alive: str
 @dataclass(frozen=True)
 class EmbedSettings:   model: str; backend: Literal["ollama", "onnx"]; batch_size: int; concurrency: int
 @dataclass(frozen=True)
-class LLMSettings:     model: str; num_ctx: int; answer_reserve_tokens: int
+class LLMSettings:     model: str; num_ctx: int; min_num_ctx: int; answer_reserve_tokens: int
 @dataclass(frozen=True)
 class ChunkSettings:   strategy: Literal["treesitter", "window"]; use_headers: bool; max_tokens: int; prose_overlap: float
 @dataclass(frozen=True)
@@ -28,23 +28,30 @@ def load_settings(project_root: Path | None) -> Settings
 ```
 
 ## Errors (`ken/errors.py`, P0) — each has `.fix: str`
-`KenError` ← `OllamaNotRunning`, `ModelNotPulled`, `NoIndex`, `EmbedderMismatch`, `SchemaMismatch`, `IndexLocked`, `ConfigError`, `ParseError`
+`KenError` ← `OllamaNotRunning`, `OllamaRequestFailed`, `ModelNotPulled(model, fix=None)`, `NoIndex`, `EmbedderMismatch`, `SchemaMismatch`, `IndexLocked`, `ConfigError`, `ParseError`
 
 ## Models (P1)
 ```python
 @dataclass(frozen=True)
 class EmbedderProfile: name: str; query_template: str; doc_template: str; max_input_tokens: int
-class Embedder(Protocol):
-    profile: EmbedderProfile
+class Embedder(Protocol):            # ken.models.embedder
+    profile: EmbedderProfile          # impls also expose `backend: str` ("ollama" | "onnx") and close()
     def dim(self) -> int: ...
     def embed_documents(self, texts: Sequence[str]) -> list[list[float]]: ...
     def embed_query(self, text: str) -> list[float]: ...
+def create_embedder(settings, client=None) -> Embedder
+def get_profile(model, overrides) -> EmbedderProfile        # ken.models.profiles
+def profile_hash(profile, backend="ollama") -> str           # vector-space identity; x == x:latest
+class CachedEmbedder(inner: Embedder, cache: EmbeddingCache)  # ken.models.cache; queries never cached
 @dataclass(frozen=True)
 class ModelInfo: name: str; context_length: int; supports_tools: bool
-class LLMBackend(Protocol):
+class LLMBackend(Protocol):          # ken.models.llm (Message, ToolSpec, ToolCall, ToolTurn, GenOptions)
     def info(self) -> ModelInfo: ...
-    def stream(self, messages: Sequence[Message], options: GenOptions) -> Iterator[str]: ...
-    def chat_with_tools(self, messages, tools, options) -> ToolTurn: ...
+    def num_ctx(self) -> int: ...     # min(model, [llm].num_ctx), floored at [llm].min_num_ctx
+    def stream(self, messages: Sequence[Message], options: GenOptions | None = None) -> Iterator[str]: ...
+    def chat_with_tools(self, messages, tools, options=None) -> ToolTurn: ...
+def create_llm(settings, client=None, hardware=None) -> OllamaLLM
+def resolve_llm_model(settings, hardware=None) -> str        # ken.setup.hardware
 @dataclass(frozen=True)
 class HardwareInfo: ram_gb: float; vram_gb: float | None; apple_silicon: bool
 ```

@@ -19,8 +19,11 @@ def find_project_root(start: Path) -> Path | None:
     """
     current = start.resolve()
     for candidate in (current, *current.parents):
-        if (candidate / KEN_DIR_NAME / INDEX_MARKER).is_file():
-            return candidate
+        try:
+            if (candidate / KEN_DIR_NAME / INDEX_MARKER).is_file():
+                return candidate
+        except OSError:  # unreadable ancestor (permissions, network drive): keep walking
+            continue
     return None
 
 

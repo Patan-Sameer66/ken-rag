@@ -44,7 +44,7 @@ class FakeChat:
 
 def make(fake: FakeChat, configured: int = 16384) -> OllamaLLM:
     client = OllamaClient("http://o.test", 5, transport=httpx.MockTransport(fake), sleep=lambda _: None)
-    return OllamaLLM(client, "qwen2.5:3b", configured_num_ctx=configured, keep_alive="5m")
+    return OllamaLLM(client, "qwen2.5:3b", configured_num_ctx=configured, min_num_ctx=8192, keep_alive="5m")
 
 
 @pytest.mark.parametrize(
@@ -58,7 +58,7 @@ def make(fake: FakeChat, configured: int = 16384) -> OllamaLLM:
     ],
 )
 def test_resolve_num_ctx(model_ctx: int, configured: int, expected: int) -> None:
-    assert resolve_num_ctx(model_ctx, configured) == expected
+    assert resolve_num_ctx(model_ctx, configured, 8192) == expected
 
 
 def test_parse_show_capabilities_and_template_fallback() -> None:
@@ -141,3 +141,44 @@ def test_create_llm_uses_configured_or_tier_model(project) -> None:
     assert create_llm(settings, client, hardware=small).model == "qwen2.5:1.5b"
     (project / ".ken" / "config.toml").write_text('[llm]\nmodel = "mistral:7b"\n', encoding="utf-8")
     assert create_llm(load_settings(project, env={}), client, hardware=small).model == "mistral:7b"
+
+
+def test_truncated_stream_raises() -> None:
+    from ken.errors import OllamaRequestFailed
+
+    fake = FakeChat(chat_body=json.dumps({"message": {"content": "partial"}}).encode())
+    with pytest.raises(OllamaRequestFailed, match="ended before completion"):
+        list(make(fake).stream([Message("user", "q")]))
+
+
+def test_malformed_tool_calls_are_guarded() -> None:
+    reply = {
+        "message": {
+            "content": None,
+            "tool_calls": [
+                {"function": None},
+                {"function": {"name": "a", "arguments": "[1, 2]"}},
+                {"function": {"name": "b", "arguments": "{not json"}},
+                "garbage",
+            ],
+        }
+    }
+    turn = make(FakeChat(chat_body=reply)).chat_with_tools([Message("user", "q")], [])
+    assert turn.content == ""
+    assert [c.name for c in turn.tool_calls] == ["", "a", "b"]
+    assert turn.tool_calls[1].arguments == {"_raw": [1, 2]}
+    assert turn.tool_calls[2].arguments == {"_raw": "{not json"}
+
+
+def test_chat_without_message_raises() -> None:
+    from ken.errors import OllamaRequestFailed
+
+    with pytest.raises(OllamaRequestFailed, match="no message"):
+        make(FakeChat(chat_body={"done": True})).chat_with_tools([Message("user", "q")], [])
+
+
+def test_min_num_ctx_comes_from_settings(project) -> None:
+    (project / ".ken" / "config.toml").write_text("[llm]\nnum_ctx = 2048\nmin_num_ctx = 4096\n", encoding="utf-8")
+    client = OllamaClient("http://o.test", 5, transport=httpx.MockTransport(FakeChat()))
+    llm = create_llm(load_settings(project, env={}), client, hardware=HardwareInfo(8, None, False))
+    assert llm.num_ctx() == 4096

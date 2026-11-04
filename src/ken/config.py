@@ -40,6 +40,7 @@ class EmbedSettings:
 class LLMSettings:
     model: str
     num_ctx: int
+    min_num_ctx: int
     answer_reserve_tokens: int
 
 

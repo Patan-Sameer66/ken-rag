@@ -133,3 +133,24 @@ def test_factory_uses_settings_and_profile_overrides(project) -> None:
     emb.embed_documents(["a", "b", "c"])
     assert fake.requests[0] == {"model": "custom:1b", "input": ["Q> hi"], "keep_alive": "10m", "truncate": True}
     assert [len(r["input"]) for r in fake.requests[1:]] == [2, 1]
+
+
+def test_malformed_embedding_values() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"embeddings": [["x", None]]})
+
+    client = OllamaClient("http://o.test", 5, transport=httpx.MockTransport(handler))
+    emb = OllamaEmbedder(client, get_profile("m"), batch_size=1, concurrency=1, keep_alive="1m")
+    with pytest.raises(OllamaRequestFailed, match="malformed embedding"):
+        emb.embed_query("q")
+
+
+def test_factory_owns_client_only_when_it_created_it(project) -> None:
+    settings = load_settings(project, env={})
+    shared = OllamaClient("http://o.test", 5, transport=httpx.MockTransport(FakeOllama()))
+    with create_embedder(settings, client=shared):
+        pass
+    assert not shared._http.is_closed  # caller's client untouched
+    owned = create_embedder(settings)
+    owned.close()
+    assert owned._client._http.is_closed

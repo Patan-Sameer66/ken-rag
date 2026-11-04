@@ -46,7 +46,7 @@ def test_embedder_live(client: OllamaClient) -> None:
 
 def test_llm_live(client: OllamaClient) -> None:
     _require(client, LLM_MODEL)
-    llm = OllamaLLM(client, LLM_MODEL, configured_num_ctx=8192, keep_alive="1m")
+    llm = OllamaLLM(client, LLM_MODEL, configured_num_ctx=8192, min_num_ctx=8192, keep_alive="1m")
     info = llm.info()
     assert info.context_length > 0
     assert llm.num_ctx() >= 8192 or info.context_length < 8192

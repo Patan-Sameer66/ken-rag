@@ -4,9 +4,9 @@
 > Run `git status` first; recover any uncommitted work before new tasks. Update this file in the same commit as every task.
 
 ## Current
-- **Phase:** P0 done (tag `phase-0-done`). Next: **P1 (models) and P2 (ingest)** — parallel-safe.
-- **Last finished task:** P0 verify (44 tests, ruff clean, wheel builds with defaults.toml + entry point).
-- **Next task:** P1.1 `models/profiles.toml` + `profiles.py` (or P2.1 `ingest/git.py` if running P2 first).
+- **Phase:** P1 done (tag `phase-1-done` on main). P2 running in worktree session `ken-p2-ingest` (branch `claude/p2-ingest-0f71ea`, worktree `.claude/worktrees/p2-ingest-0f71ea`).
+- **Last finished task:** P1 verify + review fixes (128 unit tests, live LLM test passes).
+- **Next task:** when P2 is tagged on its branch → merge it into main (user approval), then start P3a.
 - **Blockers / notes:** Ollama installed but not running (`ollama serve`). `uv` network calls need `UV_SYSTEM_CERTS=1`. No `gh` CLI (local git only). Docker image `docker/Dockerfile.clean` written but not built yet (built in P12a).
 
 ## Waiting on user (HUMAN-GATE)
@@ -16,7 +16,7 @@
 | Phase | Name | Depends | Status | Tag |
 |---|---|---|---|---|
 | P0 | Scaffold & test harness | — | done | phase-0-done |
-| P1 | Model layer + hardware | P0 | todo | |
+| P1 | Model layer + hardware | P0 | done | phase-1-done |
 | P2 | Ingest | P0 | todo | |
 | P3a | Code chunking | P1, P2 | todo | |
 | P3b | Prose, headers, identifiers, secrets | P3a | todo | |
@@ -45,9 +45,13 @@
 - `tests/conftest.py` isolates global config and auto-skips `@pytest.mark.ollama` when Ollama is down.
 - LanceDB: use `table.create_index("search_text", config=FTS())` (`create_fts_index` deprecated).
 
-### P1 (in progress, main checkout; P2 runs in parallel worktree session `ken-p2-ingest`, branch `p2-ingest`)
-- [x] T1 profiles (`models/profiles.toml` + `profiles.py`: exact → `:latest` → family lookup, generic fallback, brace-safe `render`, `profile_hash` = model+templates) + `models/tokens.py`.
-- [ ] T2 ollama client · T3 OllamaEmbedder · T4 cache + fastembed · T5 LLM · T6 hardware · T7 verify/review/tag
+### P1 (done, main checkout; P2 ran in parallel worktree session `ken-p2-ingest`)
+- Modules: `models/{profiles.toml,profiles.py,tokens.py,ollama.py,embedder.py,cache.py,fastembed_embedder.py,llm.py}`, `setup/hardware.py`.
+- Profiles: exact → `:latest` → family lookup; generic fallback; brace-safe `render`; `profile_hash(profile, backend)`.
+- Cache: `.ken/cache/embeddings.sqlite`, key `(profile_hash, sha256(embed_text))`; corrupt file auto-rebuilt; queries never cached.
+- **Norton/AV crash:** `SSLKEYLOGFILE` (set by Norton to a named pipe) makes `ssl.create_default_context()` abort the process on Windows ("no OPENSSL_Applink"). `OllamaClient` uses `safe_ssl_context()`. **Any future httpx/ssl user (P13 packaging, MCP HTTP) must reuse it.**
+- Live test: `qwen2.5:3b` show + stream pass. Embedder live test skipped — **no embedding model pulled locally** (`ollama pull nomic-embed-text` needed before P4/P6).
+- Review (python-reviewer) fixed: fastembed strict offline, error wrapping (stream/JSON/sqlite/malformed vectors/tool calls), truncated-stream detection, client ownership/close, `min_num_ctx` moved to config. Deferred: model digest in `profile_hash` (re-pulled same tag keeps old vectors — revisit in P4b), `→` in KenError relies on UTF-8 streams forced in `main()`.
 
 ## Decisions log
 - 2026-11-04: Spec v3 written (fixes, swappable models, quality + speed upgrades, testing/VMs).
@@ -58,4 +62,5 @@
 - 2026-11-04 (P0): `uv` needs `UV_SYSTEM_CERTS=1` on this host (TLS interception).
 
 ## Change log (plan mutations)
+- 2026-11-04 (P1): INTERFACES — `LLMSettings.min_num_ctx`, `OllamaRequestFailed`, `ModelNotPulled(fix=)`, `LLMBackend.num_ctx()`, `options` optional, `profile_hash(backend=)`, embedder `backend`/`close()`.
 - 2026-11-04 rev 2: adversarial review applied — split P3/P4/P6/P12/P13; added INTERFACES.md, HUMAN-GATEs, numeric P6 gate, LanceDB FTS refresh/merge_insert, Windows-safe reindex swap, MCP stdout safety, dirty-tree resume step.

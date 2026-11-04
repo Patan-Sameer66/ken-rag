@@ -29,6 +29,8 @@ class Embedder(Protocol):
 class OllamaEmbedder:
     """Batched `/api/embed` calls with bounded concurrency. Applies the profile's templates."""
 
+    backend = "ollama"
+
     def __init__(
         self,
         client: OllamaClient,
@@ -37,9 +39,11 @@ class OllamaEmbedder:
         batch_size: int,
         concurrency: int,
         keep_alive: str,
+        owns_client: bool = False,
     ) -> None:
         self.profile = profile
         self._client = client
+        self._owns_client = owns_client
         self._batch_size = max(1, batch_size)
         self._concurrency = max(1, concurrency)
         self._keep_alive = keep_alive
@@ -71,6 +75,17 @@ class OllamaEmbedder:
     def embed_query(self, text: str) -> list[float]:
         return self._embed_batch([render(self.profile.query_template, text)])[0]
 
+    def close(self) -> None:
+        """Close the HTTP client if this embedder created it (factory-built instances do)."""
+        if self._owns_client:
+            self._client.close()
+
+    def __enter__(self) -> OllamaEmbedder:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
     def _embed_batch(self, batch: list[str]) -> list[list[float]]:
         payload = {"model": self.model, "input": batch, "keep_alive": self._keep_alive, "truncate": True}
         data = self._client.post("/api/embed", payload, model=self.model)
@@ -78,7 +93,11 @@ class OllamaEmbedder:
         if not isinstance(vectors, list) or len(vectors) != len(batch):
             got = len(vectors) if isinstance(vectors, list) else "none"
             raise OllamaRequestFailed(f"Ollama returned {got} embeddings for {len(batch)} inputs ({self.model})")
-        return [self._checked([float(x) for x in v]) for v in vectors]
+        try:
+            floats = [[float(x) for x in v] for v in vectors]
+        except (TypeError, ValueError) as exc:
+            raise OllamaRequestFailed(f"Ollama returned a malformed embedding ({self.model})") from exc
+        return [self._checked(v) for v in floats]
 
     def _checked(self, vector: list[float]) -> list[float]:
         if not vector:
@@ -103,4 +122,5 @@ def create_embedder(settings: Settings, client: OllamaClient | None = None) -> E
         batch_size=settings.embed.batch_size,
         concurrency=settings.embed.concurrency,
         keep_alive=settings.ollama.keep_alive,
+        owns_client=client is None,
     )
