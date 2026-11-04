@@ -20,6 +20,8 @@ MAX_IGNORE_LINES = 2000
 MAX_LINE_CHARS = 512
 MAX_DOUBLE_STARS = 3
 MAX_STARS_PER_SEGMENT = 2
+MAX_STARS_PER_LINE = 6
+MAX_WILDCARD_SEGMENTS = 4  # e.g. "**/" + "*a*/" * 6 + "**" passed the per-segment caps yet took 80 s
 _log = get_logger("ingest.ignore")
 
 
@@ -54,10 +56,14 @@ def safe_lines(lines: Iterable[str], source: str) -> list[str]:
 
 
 def is_safe_pattern(line: str) -> bool:
-    if len(line) > MAX_LINE_CHARS:
+    """Bounds that keep pathspec matching fast: an exhaustive probe of every pattern within these caps
+    (wildcard segments drawn from **, *a*, *a, a*, ?*, [a-z]*, *) peaks at ~4 ms on 40-deep paths."""
+    if len(line) > MAX_LINE_CHARS or line.count("*") > MAX_STARS_PER_LINE:
         return False
     segments = line.strip().split("/")
     if sum(seg == "**" for seg in segments) > MAX_DOUBLE_STARS:
+        return False
+    if sum(any(c in seg for c in "*?[") for seg in segments) > MAX_WILDCARD_SEGMENTS:
         return False
     return all(seg == "**" or seg.count("*") <= MAX_STARS_PER_SEGMENT for seg in segments)
 

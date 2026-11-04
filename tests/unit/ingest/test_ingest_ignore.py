@@ -157,6 +157,23 @@ def test_pathological_patterns_are_dropped(tmp_path: Path) -> None:
     assert not rules.is_ignored("aab", is_dir=False)  # 3 stars in one segment dropped
 
 
+@pytest.mark.parametrize(
+    ("line", "safe"),
+    [
+        ("**/" + "*a*/" * 3 + "**", False),  # 5 wildcard segments
+        ("**/*a*/*b*/**", False),  # 8 stars
+        ("**/*a*/b/**", True),
+        ("*a*/*b*/*c*/*d*", False),  # 8 stars
+        ("**/build/**/*.o", True),
+        ("[abc]*/?x/*.py/**", True),
+    ],
+)
+def test_is_safe_pattern(line: str, safe: bool) -> None:
+    from ken.ingest.ignore_file import is_safe_pattern
+
+    assert is_safe_pattern(line) is safe
+
+
 def test_common_patterns_still_allowed(tmp_path: Path) -> None:
     (tmp_path / ".gitignore").write_text("**/build/**/*.o\n*.min.*\n**/tmp/**\n", encoding="utf-8")
     rules = _rules(tmp_path)
@@ -174,11 +191,13 @@ def test_malicious_gitignore_cannot_stall_matching(tmp_path: Path) -> None:
     import time
 
     evil = ["a/**/" * n + "z" for n in range(4, 20)] + ["*a" * n + "b" for n in range(3, 20)]
+    evil += ["**/" + "*a*/" * n + "**" for n in range(3, 12)]  # review #2 bypass: many 2-star segments
     (tmp_path / ".gitignore").write_text("\n".join(evil) + "\n", encoding="utf-8")
     rules = _rules(tmp_path)
     started = time.perf_counter()
     for depth in range(1, 40):
         rules.is_ignored("a/" * depth + "a" * 200, is_dir=False)
+        rules.is_ignored("/".join(["a" * 20] * depth), is_dir=False)
     assert time.perf_counter() - started < 1.0
 
 
