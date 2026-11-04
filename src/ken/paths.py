@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from platformdirs import user_config_dir
+from platformdirs import user_cache_dir, user_config_dir
 
 KEN_DIR_NAME = ".ken"
 INDEX_MARKER = "meta.json"
@@ -38,3 +38,12 @@ def global_config_dir() -> Path:
 
 def global_config_path() -> Path:
     return global_config_dir() / CONFIG_FILE_NAME
+
+
+def global_cache_dir() -> Path:
+    """Machine-wide cache (explicitly downloaded ONNX models, eval clones)."""
+    return Path(user_cache_dir(APP_NAME, appauthor=False))
+
+
+def project_cache_dir(root: Path) -> Path:
+    return ken_dir(root) / "cache"
