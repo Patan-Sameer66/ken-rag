@@ -51,6 +51,7 @@
 - [x] P2.3 `ingest/filters.py`: NUL in first 8 KB, size cap, lockfiles, `*.min.*`/`*.map`, generated marker in first 5 lines, junk dir names.
 - [x] P2.4 `ingest/secrets.py`: `scan_secrets(text) -> tuple[SecretFinding(kind, line, start, end)]` (no secret value stored). Kinds: aws_access_key, private_key, github_token, slack_token, anthropic_key, stripe_key, openai_key, google_api_key. Bounded quantifiers (linear). Walker does NOT drop files on findings; P3b drops overlapping chunks + records warning.
 - [x] P2.5 `ingest/read.py`: utf-8-sig / utf-16 BOM → charset-normalizer (biased to cp1252/latin-1 on near-ties: it misreads short French latin-1 as cp775) → CRLF/CR→LF; `content_hash` = sha256(normalized text); `os_path()` adds `\?\` for long Windows paths.
+- [x] P2.6 `ingest/parsers/`: `detect(rel) -> (kind, language)|None` (`languages.py`, only listed types indexed; no TOML/YAML/JSON in v1 so P3a smoke on `src/ken/` sees no config files), `parse(rel, bytes) -> Parsed` raising `ParseError`. pdf: pypdf per page, pages joined by blank line, `(page, start, end_excl)`. ipynb: outputs dropped, cells keep notebook numbering, **marker line `# %% [markdown]` / `# %% [code]` before each cell** so P3b can route cells (contract tuple has no kind) — clarifying note added to INTERFACES.md Ingest (types unchanged). Fixtures: `two_pages.pdf` (+ `make_pdf.py` generator), `three_cells.ipynb`.
 
 ## Decisions log
 - 2026-11-04: Spec v3 written (fixes, swappable models, quality + speed upgrades, testing/VMs).

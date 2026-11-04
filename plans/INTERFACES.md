@@ -61,6 +61,7 @@ class SourceFile:
     cells: tuple[tuple[int, int, int], ...] | None   # (cell_no, line_start, line_end)
 def walk(root: Path, settings: Settings) -> Iterator[SourceFile]
 ```
+Notebook `text`: each non-empty cell is preceded by a marker line `# %% [markdown]` or `# %% [code]` (at `line_start - 1`); outputs are dropped. pdf `text`: pages joined by `"\n\n"`, `char_end` exclusive. `walk` takes an optional `on_skip(rel_path, reason)` callback.
 
 ## Chunk (P3a/P3b)
 ```python
