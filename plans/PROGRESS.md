@@ -49,6 +49,8 @@
 - Host quirk: `C:/Users/patan` is itself a git repo, so temp dirs look like repos. Ingest tests set `GIT_CEILING_DIRECTORIES` (autouse fixture in `tests/unit/ingest/conftest.py`).
 - [x] P2.2 `ingest/ignore.py`: `IgnoreRules.for_root(root, extra_deny, toplevel)` + immutable `.enter(rel_dir)`. Order: deny list (absolute, case-insensitive, kenignore cannot override) → `.kenignore` verdict → nested `.gitignore` (+ `.git/info/exclude`, ancestor gitignores up to git toplevel; deeper file wins) → junk dirs. `.kenignore` `!` can rescue gitignored/junk paths.
 - [x] P2.3 `ingest/filters.py`: NUL in first 8 KB, size cap, lockfiles, `*.min.*`/`*.map`, generated marker in first 5 lines, junk dir names.
+- [x] P2.4 `ingest/secrets.py`: `scan_secrets(text) -> tuple[SecretFinding(kind, line, start, end)]` (no secret value stored). Kinds: aws_access_key, private_key, github_token, slack_token, anthropic_key, stripe_key, openai_key, google_api_key. Bounded quantifiers (linear). Walker does NOT drop files on findings; P3b drops overlapping chunks + records warning.
+- [x] P2.5 `ingest/read.py`: utf-8-sig / utf-16 BOM → charset-normalizer (biased to cp1252/latin-1 on near-ties: it misreads short French latin-1 as cp775) → CRLF/CR→LF; `content_hash` = sha256(normalized text); `os_path()` adds `\?\` for long Windows paths.
 
 ## Decisions log
 - 2026-11-04: Spec v3 written (fixes, swappable models, quality + speed upgrades, testing/VMs).
