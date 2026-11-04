@@ -25,9 +25,13 @@ class OllamaNotRunning(KenError):
     default_fix = "Start Ollama with `ollama serve` (install: https://ollama.com/download)."
 
 
+class OllamaRequestFailed(KenError):
+    default_fix = "Check `ollama serve` output; for timeouts raise [ollama].timeout_s or use a smaller model."
+
+
 class ModelNotPulled(KenError):
-    def __init__(self, model: str) -> None:
-        super().__init__(f"Model '{model}' is not available in Ollama.", f"Run `ollama pull {model}`.")
+    def __init__(self, model: str, fix: str | None = None) -> None:
+        super().__init__(f"Model '{model}' is not available locally.", fix or f"Run `ollama pull {model}`.")
         self.model = model
 
 
