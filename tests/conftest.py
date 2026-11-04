@@ -12,15 +12,14 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 
 def _ollama_reachable() -> bool:
-    import httpx
+    # Use ken's client: it builds a keylog-safe SSL context (see ken.models.ollama.safe_ssl_context).
+    from ken.models.ollama import OllamaClient
 
     host = os.environ.get("OLLAMA_HOST", "http://localhost:11434")
     if not host.startswith(("http://", "https://")):
         host = f"http://{host}"
-    try:
-        return httpx.get(f"{host}/api/version", timeout=1.0).status_code == 200
-    except httpx.HTTPError:
-        return False
+    with OllamaClient(host, 2.0, retries=1) as client:
+        return client.is_running()
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:

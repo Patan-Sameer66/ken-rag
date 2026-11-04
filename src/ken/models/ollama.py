@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import ssl
 import time
 from collections.abc import Callable, Iterator, Mapping
 from typing import Any
@@ -23,6 +24,17 @@ class _Retryable(Exception):
     """Internal: transient failure worth another attempt."""
 
 
+def safe_ssl_context() -> ssl.SSLContext:
+    """Verified TLS context that ignores SSLKEYLOGFILE.
+
+    `ssl.create_default_context()` (used by httpx) honours SSLKEYLOGFILE; some antivirus suites set it
+    to a named pipe, which makes the bundled OpenSSL abort the process on Windows ("no OPENSSL_Applink").
+    """
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)  # check_hostname + CERT_REQUIRED by default
+    context.load_default_certs()
+    return context
+
+
 class OllamaClient:
     def __init__(
         self,
@@ -39,7 +51,9 @@ class OllamaClient:
         self._retries = max(1, retries)
         self._backoff_s = backoff_s
         self._sleep = sleep
-        self._http = httpx.Client(base_url=self.host, timeout=timeout_s, transport=transport)
+        self._http = httpx.Client(
+            base_url=self.host, timeout=timeout_s, transport=transport, verify=safe_ssl_context()
+        )
 
     @classmethod
     def from_settings(cls, settings: OllamaSettings, **kwargs: Any) -> OllamaClient:
@@ -62,13 +76,13 @@ class OllamaClient:
     def is_running(self) -> bool:
         try:
             self.version()
-        except OllamaNotRunning:
+        except KenError:
             return False
         return True
 
     def list_models(self) -> tuple[str, ...]:
-        data = self._request("GET", "/api/tags", None, model=None)
-        return tuple(m.get("name", "") for m in data.get("models", []))
+        models = self._request("GET", "/api/tags", None, model=None).get("models", [])
+        return tuple(str(m.get("name", "")) for m in models if isinstance(m, dict))
 
     def post(self, path: str, payload: Mapping[str, Any], *, model: str | None = None) -> dict[str, Any]:
         return self._request("POST", path, payload, model=model)
@@ -81,16 +95,14 @@ class OllamaClient:
                     response.read()
                     _raise_for_status(response, model)
                 for line in response.iter_lines():
-                    if not line.strip():
-                        continue
-                    event = json.loads(line)
-                    if "error" in event:
-                        raise OllamaRequestFailed(f"Ollama error: {event['error']}")
-                    yield event
+                    if line.strip():
+                        yield _parse_event(line)
         except httpx.ConnectError as exc:
             raise self._not_running() from exc
         except httpx.TimeoutException as exc:
             raise OllamaRequestFailed(f"Ollama timed out after {self._timeout_s:.0f}s") from exc
+        except httpx.TransportError as exc:
+            raise OllamaRequestFailed(f"Connection to Ollama broke mid-stream: {exc}") from exc
 
     # -- internals ----------------------------------------------------------------------------
 
@@ -123,12 +135,27 @@ class OllamaClient:
             raise _Retryable(f"HTTP {response.status_code}: {_error_text(response)}")
         _raise_for_status(response, model)
         try:
-            return response.json()
+            data = response.json()
         except ValueError as exc:
             raise OllamaRequestFailed(f"Ollama returned invalid JSON for {path}") from exc
+        if not isinstance(data, dict):
+            raise OllamaRequestFailed(f"Ollama returned unexpected JSON for {path}")
+        return data
 
     def _not_running(self) -> OllamaNotRunning:
         return OllamaNotRunning(f"Cannot reach Ollama at {self.host}.")
+
+
+def _parse_event(line: str) -> dict[str, Any]:
+    try:
+        event = json.loads(line)
+    except ValueError as exc:
+        raise OllamaRequestFailed("Ollama sent a malformed stream event") from exc
+    if not isinstance(event, dict):
+        raise OllamaRequestFailed("Ollama sent an unexpected stream event")
+    if "error" in event:
+        raise OllamaRequestFailed(f"Ollama error: {event['error']}")
+    return event
 
 
 def _raise_for_status(response: httpx.Response, model: str | None) -> None:
@@ -144,6 +171,9 @@ def _raise_for_status(response: httpx.Response, model: str | None) -> None:
 
 def _error_text(response: httpx.Response) -> str:
     try:
-        return str(response.json().get("error", response.text))
+        data = response.json()
     except ValueError:
         return response.text[:200]
+    if isinstance(data, dict) and "error" in data:
+        return str(data["error"])
+    return response.text[:200]
