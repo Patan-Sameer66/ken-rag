@@ -2,12 +2,34 @@
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
+
+
+def _ollama_reachable() -> bool:
+    import httpx
+
+    host = os.environ.get("OLLAMA_HOST", "http://localhost:11434")
+    if not host.startswith(("http://", "https://")):
+        host = f"http://{host}"
+    try:
+        return httpx.get(f"{host}/api/version", timeout=1.0).status_code == 200
+    except httpx.HTTPError:
+        return False
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    if not any(item.get_closest_marker("ollama") for item in items) or _ollama_reachable():
+        return
+    skip = pytest.mark.skip(reason="Ollama not reachable (start with `ollama serve`)")
+    for item in items:
+        if item.get_closest_marker("ollama"):
+            item.add_marker(skip)
 
 
 @pytest.fixture(autouse=True)

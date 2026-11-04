@@ -4,10 +4,10 @@
 > Run `git status` first; recover any uncommitted work before new tasks. Update this file in the same commit as every task.
 
 ## Current
-- **Phase:** P0 — Scaffold (not started)
-- **Last finished task:** —
-- **Next task:** P0.1 `git init` + `.gitignore` + LICENSE + commit specs/plans
-- **Blockers / notes:** Ollama installed but not running (`ollama serve`). Host Python 3.14 → `uv python pin 3.12`. No `gh` CLI (local git only).
+- **Phase:** P0 done (tag `phase-0-done`). Next: **P1 (models) and P2 (ingest)** — parallel-safe.
+- **Last finished task:** P0 verify (44 tests, ruff clean, wheel builds with defaults.toml + entry point).
+- **Next task:** P1.1 `models/profiles.toml` + `profiles.py` (or P2.1 `ingest/git.py` if running P2 first).
+- **Blockers / notes:** Ollama installed but not running (`ollama serve`). `uv` network calls need `UV_SYSTEM_CERTS=1`. No `gh` CLI (local git only). Docker image `docker/Dockerfile.clean` written but not built yet (built in P12a).
 
 ## Waiting on user (HUMAN-GATE)
 - —
@@ -15,7 +15,7 @@
 ## Phases
 | Phase | Name | Depends | Status | Tag |
 |---|---|---|---|---|
-| P0 | Scaffold & test harness | — | todo | |
+| P0 | Scaffold & test harness | — | done | phase-0-done |
 | P1 | Model layer + hardware | P0 | todo | |
 | P2 | Ingest | P0 | todo | |
 | P3a | Code chunking | P1, P2 | todo | |
@@ -38,6 +38,12 @@
 
 ## Phase notes
 <!-- one subsection per phase; parallel phases edit only their own subsection -->
+### P0
+- Layout: `src/ken/{config,errors,paths,log,defaults.toml}`, `cli/app.py` + `cli/commands/<cmd>.py` (stubs exit 1 with planned phase), `models/types.py` (EmbedderProfile, Tier, ModelInfo, HardwareInfo).
+- Project root marker is `.ken/meta.json` (not bare `.ken/`) — a foreign `~/.ken` (lancedb + registry.json) exists on this host. **P4a must write `meta.json` on first `ken add`.**
+- `main()` forces UTF-8 stdout/stderr (Windows cp1252 broke `—`/`→`).
+- `tests/conftest.py` isolates global config and auto-skips `@pytest.mark.ollama` when Ollama is down.
+- LanceDB: use `table.create_index("search_text", config=FTS())` (`create_fts_index` deprecated).
 
 ## Decisions log
 - 2026-11-04: Spec v3 written (fixes, swappable models, quality + speed upgrades, testing/VMs).

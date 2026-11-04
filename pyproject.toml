@@ -61,6 +61,7 @@ dev = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"
+asyncio_default_fixture_loop_scope = "function"
 markers = [
     "ollama: needs a running Ollama (skipped automatically when unreachable)",
     "integration: slower tests touching real files/DBs",

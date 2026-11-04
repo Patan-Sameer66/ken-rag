@@ -1,0 +1,10 @@
+# Clean-machine scenario: Python only, no git, no Ollama.
+# Build from repo root:  docker build -f docker/Dockerfile.clean -t ken-clean .
+FROM python:3.12-slim
+RUN pip install --no-cache-dir uv
+WORKDIR /src
+COPY . /src
+RUN uv build --wheel -o /dist && uv tool install /dist/*.whl
+ENV PATH="/root/.local/bin:${PATH}"
+WORKDIR /work
+CMD ["ken", "--help"]
