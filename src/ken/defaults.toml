@@ -1,0 +1,65 @@
+# Built-in defaults. Model names live ONLY here and in models/profiles.toml.
+# Override in the global config or in <project>/.ken/config.toml.
+
+debug = false
+debug_queries = false
+
+[ollama]
+host = "http://localhost:11434"
+timeout_s = 60.0
+keep_alive = "10m"
+
+[embed]
+model = "nomic-embed-text"   # provisional; P6 eval decides the default
+backend = "ollama"           # "ollama" | "onnx"
+batch_size = 64
+concurrency = 2
+
+[llm]
+model = ""                   # empty = pick from hardware tiers
+num_ctx = 8192
+answer_reserve_tokens = 1024
+
+[chunk]
+strategy = "treesitter"      # "treesitter" | "window"
+use_headers = true
+max_tokens = 800
+prose_overlap = 0.12
+
+[search]
+k = 5
+candidates = 40
+rrf_k = 60
+rerank = false
+rerank_model = "BAAI/bge-reranker-base"
+
+[mcp]
+snippet_max_lines = 40
+snippet_max_chars = 1500
+auto_refresh = true
+auto_refresh_max_files = 20
+
+[ingest]
+max_file_bytes = 1048576
+extra_deny = []
+
+# Hardware tiers: score = max(VRAM_GB, RAM_GB * 0.5). First tier whose min_score <= score wins.
+[[tiers]]
+name = "large"
+min_score = 8.0
+llm = "qwen3:8b"
+
+[[tiers]]
+name = "medium"
+min_score = 3.5
+llm = "qwen2.5:3b"
+
+[[tiers]]
+name = "small"
+min_score = 2.0
+llm = "qwen2.5:1.5b"
+
+[[tiers]]
+name = "tiny"
+min_score = 0.0
+llm = "llama3.2:1b"
