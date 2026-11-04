@@ -28,3 +28,4 @@
 ## Host notes (Windows 11 Home)
 - `uv` network calls (sync, build, python install) need `UV_SYSTEM_CERTS=1` (HTTPS interception on this machine).
 - Ollama is installed but not auto-started: `ollama serve`.
+- Norton sets `SSLKEYLOGFILE` to a named pipe → any `ssl.create_default_context()` (httpx default) aborts Python with "no OPENSSL_Applink". Always build httpx clients with `verify=ken.models.ollama.safe_ssl_context()`; never plain `httpx.get(...)`.
