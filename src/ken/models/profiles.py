@@ -25,7 +25,10 @@ TEXT_PLACEHOLDER = "{text}"
 def builtin_profiles() -> Mapping[str, EmbedderProfile]:
     text = resources.files("ken.models").joinpath("profiles.toml").read_text(encoding="utf-8")
     raw = tomllib.loads(text).get("embedders", {})
-    profiles = {name: validate(EmbedderProfile(name=name, **spec)) for name, spec in raw.items()}
+    try:
+        profiles = {name: validate(EmbedderProfile(name=name, **spec)) for name, spec in raw.items()}
+    except TypeError as exc:
+        raise ConfigError(f"Invalid built-in embedder profile: {exc}") from exc
     return MappingProxyType(profiles)
 
 
@@ -41,9 +44,13 @@ def get_profile(model: str, overrides: Mapping[str, EmbedderProfile] | None = No
     return EmbedderProfile(name=model)
 
 
-def profile_hash(profile: EmbedderProfile) -> str:
-    """Identity of the vector space: model + templates. Changing any of them invalidates vectors."""
-    material = "\x1f".join((profile.name, profile.doc_template, profile.query_template))
+def profile_hash(profile: EmbedderProfile, backend: str = "ollama") -> str:
+    """Identity of the vector space: backend + model + templates. Changing any invalidates vectors.
+
+    `x` and `x:latest` are the same Ollama model, so they hash the same.
+    """
+    name = profile.name.strip().removesuffix(":latest")
+    material = "\x1f".join((backend, name, profile.doc_template, profile.query_template))
     return hashlib.sha256(material.encode("utf-8")).hexdigest()[:16]
 
 

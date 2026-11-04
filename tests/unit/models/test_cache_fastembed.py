@@ -37,6 +37,34 @@ def test_cache_handles_more_keys_than_sql_batch(tmp_path: Path) -> None:
         assert len(cache.get_many("p", list(items))) == 1200
 
 
+def test_corrupt_cache_is_rebuilt(tmp_path: Path) -> None:
+    path = tmp_path / "c.sqlite"
+    path.write_bytes(b"this is not a sqlite database at all" * 100)
+    with EmbeddingCache(path) as cache:
+        cache.put_many("p", {"k": [1.0]})
+        assert cache.get_many("p", ["k"]) == {"k": [1.0]}
+
+
+def test_sqlite_errors_become_ken_errors(tmp_path: Path) -> None:
+    cache = EmbeddingCache(tmp_path / "c.sqlite")
+    cache.close()
+    with pytest.raises(KenError, match="Embedding cache error") as exc:
+        cache.count()
+    assert ".ken/cache/" in exc.value.fix
+
+
+def test_backend_is_part_of_cache_key(tmp_path: Path) -> None:
+    class OnnxFake(FakeEmbedder):
+        backend = "onnx"
+
+    profile = EmbedderProfile("same-name")
+    with EmbeddingCache(tmp_path / "c.sqlite") as cache:
+        CachedEmbedder(FakeEmbedder(profile=profile), cache).embed_documents(["t"])
+        onnx = OnnxFake(profile=profile)
+        CachedEmbedder(onnx, cache).embed_documents(["t"])
+        assert onnx.calls == [["t"]]
+
+
 def test_for_project_location(project: Path) -> None:
     with EmbeddingCache.for_project(project) as cache:
         assert cache.path == project / ".ken" / "cache" / "embeddings.sqlite"
@@ -113,6 +141,65 @@ def test_fastembed_missing_local_model(tmp_path: Path) -> None:
     with pytest.raises(ModelNotPulled) as exc:
         emb.embed_query("x")
     assert "ken model pull --onnx m" in exc.value.fix
+
+
+def test_fastembed_other_load_errors_keep_cause(tmp_path: Path) -> None:
+    def loader(name: str, cache_dir: Path, offline: bool) -> None:
+        raise RuntimeError("onnxruntime: bad provider")
+
+    emb = FastembedEmbedder(EmbedderProfile("m"), batch_size=1, cache_dir=tmp_path, loader=loader)
+    with pytest.raises(KenError, match="bad provider") as exc:
+        emb.embed_query("x")
+    assert not isinstance(exc.value, ModelNotPulled)
+
+
+def test_fastembed_inference_error_wrapped(tmp_path: Path) -> None:
+    class Broken:
+        def embed(self, texts: list[str], batch_size: int) -> list[list[float]]:
+            raise RuntimeError("ORT session crashed")
+
+    emb = FastembedEmbedder(EmbedderProfile("m"), batch_size=1, cache_dir=tmp_path, loader=lambda *a: Broken())
+    with pytest.raises(KenError, match="ORT session crashed"):
+        emb.embed_documents(["x"])
+
+
+def _fake_fastembed(monkeypatch: pytest.MonkeyPatch, with_local_files_only: bool) -> list[dict]:
+    import types
+
+    seen: list[dict] = []
+
+    if with_local_files_only:
+
+        class TextEmbedding:
+            def __init__(self, model_name: str, cache_dir: str, local_files_only: bool = False) -> None:
+                seen.append({"local": local_files_only, "offline_env": os.environ.get("HF_HUB_OFFLINE")})
+
+    else:
+
+        class TextEmbedding:  # type: ignore[no-redef]
+            def __init__(self, model_name: str, cache_dir: str) -> None:
+                seen.append({})
+
+    module = types.ModuleType("fastembed")
+    module.TextEmbedding = TextEmbedding  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "fastembed", module)
+    return seen
+
+
+def test_real_loader_is_strictly_offline(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.delenv("HF_HUB_OFFLINE", raising=False)
+    seen = _fake_fastembed(monkeypatch, with_local_files_only=True)
+    FastembedEmbedder(EmbedderProfile("m"), batch_size=1, cache_dir=tmp_path)._get_model()
+    assert seen == [{"local": True, "offline_env": "1"}]
+    assert "HF_HUB_OFFLINE" not in os.environ
+
+
+def test_old_fastembed_without_offline_support_refused(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    seen = _fake_fastembed(monkeypatch, with_local_files_only=False)
+    emb = FastembedEmbedder(EmbedderProfile("m"), batch_size=1, cache_dir=tmp_path)
+    with pytest.raises(KenError, match="cannot run strictly offline"):
+        emb.embed_query("x")
+    assert seen == []  # never constructed -> no download attempt
 
 
 def test_fastembed_not_installed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

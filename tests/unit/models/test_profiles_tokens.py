@@ -63,6 +63,8 @@ def test_profile_hash_tracks_vector_space() -> None:
     assert profile_hash(changed) != profile_hash(a)
     bigger_window = EmbedderProfile(a.name, a.query_template, a.doc_template, 9999)
     assert profile_hash(bigger_window) == profile_hash(a)  # window size does not change vectors
+    assert profile_hash(get_profile("nomic-embed-text:latest")) == profile_hash(a)  # same model
+    assert profile_hash(a, backend="onnx") != profile_hash(a)
 
 
 def test_token_estimates() -> None:
