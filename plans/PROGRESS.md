@@ -17,7 +17,7 @@
 |---|---|---|---|---|
 | P0 | Scaffold & test harness | — | done | phase-0-done |
 | P1 | Model layer + hardware | P0 | todo | |
-| P2 | Ingest | P0 | todo | |
+| P2 | Ingest | P0 | in progress (branch `claude/p2-ingest-0f71ea`) | |
 | P3a | Code chunking | P1, P2 | todo | |
 | P3b | Prose, headers, identifiers, secrets | P3a | todo | |
 | P4a | Store + sync incremental index | P3b | todo | |
@@ -44,6 +44,9 @@
 - `main()` forces UTF-8 stdout/stderr (Windows cp1252 broke `—`/`→`).
 - `tests/conftest.py` isolates global config and auto-skips `@pytest.mark.ollama` when Ollama is down.
 - LanceDB: use `table.create_index("search_text", config=FTS())` (`create_fts_index` deprecated).
+### P2
+- [x] P2.1 `ingest/types.py` (`SourceFile`) + `ingest/git.py` (`repo_info()` → `GitInfo`; `shutil.which` + `rev-parse`, 5 s timeout, any failure → plain-folder mode).
+- Host quirk: `C:/Users/patan` is itself a git repo, so temp dirs look like repos. Ingest tests set `GIT_CEILING_DIRECTORIES` (autouse fixture in `tests/unit/ingest/conftest.py`).
 
 ## Decisions log
 - 2026-11-04: Spec v3 written (fixes, swappable models, quality + speed upgrades, testing/VMs).
