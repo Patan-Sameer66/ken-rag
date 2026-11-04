@@ -1,0 +1,119 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from ken.ingest.ignore import IgnoreRules
+
+
+def _rules(root: Path, extra: tuple[str, ...] = ()) -> IgnoreRules:
+    return IgnoreRules.for_root(root, extra_deny=extra)
+
+
+@pytest.mark.parametrize(
+    "rel",
+    [
+        ".env",
+        ".env.local",
+        "config/.env.production",
+        "certs/server.pem",
+        "server.key",
+        "id_rsa",
+        "keys/id_rsa.pub",
+        "id_ed25519",
+        "store.p12",
+        "store.pfx",
+        "credentials.json",
+        "aws/credentials",
+        "secrets.yaml",
+        "data.sqlite",
+        "app.db",
+        ".netrc",
+        ".npmrc",
+        "terraform.tfstate",
+    ],
+)
+def test_deny_list(tmp_path: Path, rel: str) -> None:
+    assert _rules(tmp_path).is_ignored(rel, is_dir=False)
+
+
+@pytest.mark.parametrize("rel", [".git", ".ken", "a/.git", "node_modules", "pkg/node_modules", ".venv"])
+def test_denied_dirs(tmp_path: Path, rel: str) -> None:
+    assert _rules(tmp_path).is_ignored(rel, is_dir=True)
+
+
+@pytest.mark.parametrize("rel", ["main.py", "docs/readme.md", "keys.py", "environment.md", "secret_sauce.py"])
+def test_normal_files_pass(tmp_path: Path, rel: str) -> None:
+    assert not _rules(tmp_path).is_ignored(rel, is_dir=False)
+
+
+def test_extra_deny(tmp_path: Path) -> None:
+    assert _rules(tmp_path, ("*.csv",)).is_ignored("data/x.csv", is_dir=False)
+
+
+def test_root_gitignore_and_negation(tmp_path: Path) -> None:
+    (tmp_path / ".gitignore").write_text("*.log\n!keep.log\nbuild/\n", encoding="utf-8")
+    rules = _rules(tmp_path)
+    assert rules.is_ignored("x.log", is_dir=False)
+    assert rules.is_ignored("sub/x.log", is_dir=False)
+    assert not rules.is_ignored("keep.log", is_dir=False)
+    assert rules.is_ignored("build", is_dir=True)
+    assert not rules.is_ignored("build", is_dir=False)  # dir-only pattern
+
+
+def test_nested_gitignore_is_relative_to_its_dir(tmp_path: Path) -> None:
+    (tmp_path / ".gitignore").write_text("*.tmp\n", encoding="utf-8")
+    sub = tmp_path / "pkg"
+    sub.mkdir()
+    (sub / ".gitignore").write_text("/local.txt\n!important.tmp\n", encoding="utf-8")
+    rules = _rules(tmp_path).enter("pkg")
+    assert rules.is_ignored("pkg/local.txt", is_dir=False)
+    assert not rules.is_ignored("local.txt", is_dir=False)  # anchored to pkg/
+    assert not rules.is_ignored("pkg/important.tmp", is_dir=False)  # deeper file wins
+    assert rules.is_ignored("pkg/other.tmp", is_dir=False)
+    assert rules.is_ignored("x.tmp", is_dir=False)
+
+
+def test_enter_returns_new_rules(tmp_path: Path) -> None:
+    sub = tmp_path / "pkg"
+    sub.mkdir()
+    (sub / ".gitignore").write_text("*.txt\n", encoding="utf-8")
+    base = _rules(tmp_path)
+    child = base.enter("pkg")
+    assert child is not base
+    assert not base.is_ignored("pkg/a.txt", is_dir=False)
+    assert child.is_ignored("pkg/a.txt", is_dir=False)
+
+
+def test_kenignore_overrides_gitignore(tmp_path: Path) -> None:
+    (tmp_path / ".gitignore").write_text("generated/\n*.out\n", encoding="utf-8")
+    (tmp_path / ".kenignore").write_text("!generated/\n!report.out\nnotes/\n", encoding="utf-8")
+    rules = _rules(tmp_path)
+    assert not rules.is_ignored("generated", is_dir=True)
+    assert not rules.is_ignored("report.out", is_dir=False)
+    assert rules.is_ignored("other.out", is_dir=False)
+    assert rules.is_ignored("notes", is_dir=True)
+
+
+def test_kenignore_cannot_unignore_deny_list(tmp_path: Path) -> None:
+    (tmp_path / ".kenignore").write_text("!.env\n!id_rsa\n", encoding="utf-8")
+    rules = _rules(tmp_path)
+    assert rules.is_ignored(".env", is_dir=False)
+    assert rules.is_ignored("id_rsa", is_dir=False)
+
+
+def test_ancestor_gitignore_between_toplevel_and_root(tmp_path: Path) -> None:
+    (tmp_path / ".gitignore").write_text("proj/skip.md\n*.bak\n", encoding="utf-8")
+    root = tmp_path / "proj"
+    root.mkdir()
+    rules = IgnoreRules.for_root(root, extra_deny=(), toplevel=tmp_path)
+    assert rules.is_ignored("skip.md", is_dir=False)
+    assert rules.is_ignored("a.bak", is_dir=False)
+    assert not rules.is_ignored("keep.md", is_dir=False)
+
+
+def test_unreadable_ignore_file_is_skipped(tmp_path: Path) -> None:
+    (tmp_path / ".gitignore").write_bytes(b"\xff\xfe*.log\n")
+    rules = _rules(tmp_path)  # must not raise
+    assert not rules.is_ignored("a.py", is_dir=False)

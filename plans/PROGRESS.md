@@ -47,6 +47,8 @@
 ### P2
 - [x] P2.1 `ingest/types.py` (`SourceFile`) + `ingest/git.py` (`repo_info()` → `GitInfo`; `shutil.which` + `rev-parse`, 5 s timeout, any failure → plain-folder mode).
 - Host quirk: `C:/Users/patan` is itself a git repo, so temp dirs look like repos. Ingest tests set `GIT_CEILING_DIRECTORIES` (autouse fixture in `tests/unit/ingest/conftest.py`).
+- [x] P2.2 `ingest/ignore.py`: `IgnoreRules.for_root(root, extra_deny, toplevel)` + immutable `.enter(rel_dir)`. Order: deny list (absolute, case-insensitive, kenignore cannot override) → `.kenignore` verdict → nested `.gitignore` (+ `.git/info/exclude`, ancestor gitignores up to git toplevel; deeper file wins) → junk dirs. `.kenignore` `!` can rescue gitignored/junk paths.
+- [x] P2.3 `ingest/filters.py`: NUL in first 8 KB, size cap, lockfiles, `*.min.*`/`*.map`, generated marker in first 5 lines, junk dir names.
 
 ## Decisions log
 - 2026-11-04: Spec v3 written (fixes, swappable models, quality + speed upgrades, testing/VMs).
