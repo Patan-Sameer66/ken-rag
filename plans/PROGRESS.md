@@ -6,7 +6,12 @@
 ## Current
 - **Phase:** P1 done (tag `phase-1-done` on main). P2 running in worktree session `ken-p2-ingest` (branch `claude/p2-ingest-0f71ea`, worktree `.claude/worktrees/p2-ingest-0f71ea`).
 - **Last finished task:** P1 verify + review fixes (128 unit tests, live LLM test passes).
-- **Next task:** when P2 is tagged on its branch → merge it into main (user approval), then start P3a.
+- **Next task (resume here, paused 2026-11-05 by user):**
+  1. Finish P2 in worktree `.claude/worktrees/p2-ingest-0f71ea` (branch `claude/p2-ingest-0f71ea`, last commit `35f2b1f`). It has **uncommitted edits** in `src/ken/ingest/ignore.py`, `ignore_file.py`, `tests/unit/ingest/test_ingest_ignore.py` from a stopped security-fix turn → inspect diff, run tests, commit or restore.
+  2. Rule from user: tag `phase-2-done` once no CRITICAL/HIGH security findings are open; defer MEDIUM/LOW to P12b. No more review rounds.
+  3. **User pre-approved merging P2 into main** once tagged (`git merge refs/heads/claude/p2-ingest-0f71ea`; expect PROGRESS.md conflicts only in P2 row/subsection).
+  4. Then continue P3a → onward. User priority: build the complete v1 first; real runtime testing later.
+  5. Embedder model not pulled yet (`ollama pull nomic-embed-text`) — user will do it or ask before P4.
 - **Blockers / notes:** Ollama installed but not running (`ollama serve`). `uv` network calls need `UV_SYSTEM_CERTS=1`. No `gh` CLI (local git only). Docker image `docker/Dockerfile.clean` written but not built yet (built in P12a).
 
 ## Waiting on user (HUMAN-GATE)
