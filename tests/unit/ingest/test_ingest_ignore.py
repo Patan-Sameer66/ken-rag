@@ -48,6 +48,32 @@ def test_normal_files_pass(tmp_path: Path, rel: str) -> None:
     assert not _rules(tmp_path).is_ignored(rel, is_dir=False)
 
 
+@pytest.mark.parametrize(
+    "rel", ["src/ken/ingest/secrets.py", "auth/CredentialsManager.java", "credentials_test.go", "secrets.ts"]
+)
+def test_secret_name_patterns_spare_source_code(tmp_path: Path, rel: str) -> None:
+    # code is still regex-scanned for keys; only config-like files are denied by name
+    assert not _rules(tmp_path).is_ignored(rel, is_dir=False)
+
+
+@pytest.mark.parametrize(
+    "rel", ["credentials", "credentials.yml", "SECRETS.YAML", "secrets.md", "Credentials.txt"]
+)
+def test_secret_name_patterns_still_deny_non_code(tmp_path: Path, rel: str) -> None:
+    assert _rules(tmp_path).is_denied(rel, is_dir=False)
+
+
+def test_secret_name_patterns_do_not_deny_dirs(tmp_path: Path) -> None:
+    assert not _rules(tmp_path).is_ignored("src/auth/credentials", is_dir=True)
+
+
+def test_deny_is_case_insensitive(tmp_path: Path) -> None:
+    rules = _rules(tmp_path)
+    assert rules.is_denied(".ENV", is_dir=False)
+    assert rules.is_denied("keys/ID_RSA", is_dir=False)
+    assert rules.is_denied("Server.PEM", is_dir=False)
+
+
 def test_extra_deny(tmp_path: Path) -> None:
     assert _rules(tmp_path, ("*.csv",)).is_ignored("data/x.csv", is_dir=False)
 

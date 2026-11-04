@@ -14,6 +14,7 @@ from pathlib import Path
 from pathspec import GitIgnoreSpec
 
 from ken.ingest.filters import is_junk_dir
+from ken.ingest.parsers.languages import detect
 from ken.log import get_logger
 
 DENY_PATTERNS: tuple[str, ...] = (
@@ -35,8 +36,6 @@ DENY_PATTERNS: tuple[str, ...] = (
     "*.jks",
     "*.keystore",
     "*.kdbx",
-    "credentials*",
-    "secrets.*",
     ".netrc",
     "_netrc",
     ".pgpass",
@@ -51,6 +50,9 @@ DENY_PATTERNS: tuple[str, ...] = (
     "*.sqlite3",
     "*.db",
 )
+# Name-only secret patterns: files only, and never source code (code is regex-scanned for keys instead;
+# otherwise `secrets.py` or `CredentialsManager.java` would silently vanish from the index).
+SECRET_NAME_PATTERNS: tuple[str, ...] = ("credentials*", "secrets.*")
 GITIGNORE = ".gitignore"
 KENIGNORE = ".kenignore"
 _log = get_logger("ingest.ignore")
@@ -63,6 +65,7 @@ class IgnoreRules:
     root: Path
     prefix: str  # root relative to the top-most dir whose ignore files apply: "" or "a/b/"
     deny: GitIgnoreSpec
+    name_deny: GitIgnoreSpec
     git_specs: tuple[_Scoped, ...]
     ken_specs: tuple[_Scoped, ...]
 
@@ -81,7 +84,10 @@ class IgnoreRules:
                 spec = _load(directory / GITIGNORE)
                 if spec is not None:
                     git_specs.append((base, spec))
-        rules = cls(root=root, prefix=prefix, deny=deny, git_specs=tuple(git_specs), ken_specs=())
+        name_deny = GitIgnoreSpec.from_lines(SECRET_NAME_PATTERNS)
+        rules = cls(
+            root=root, prefix=prefix, deny=deny, name_deny=name_deny, git_specs=tuple(git_specs), ken_specs=()
+        )
         return rules.enter("")
 
     def enter(self, rel_dir: str) -> IgnoreRules:
@@ -96,13 +102,19 @@ class IgnoreRules:
             root=self.root,
             prefix=self.prefix,
             deny=self.deny,
+            name_deny=self.name_deny,
             git_specs=self.git_specs + (((base, git_spec),) if git_spec else ()),
             ken_specs=self.ken_specs + (((base, ken_spec),) if ken_spec else ()),
         )
 
     def is_denied(self, rel_path: str, is_dir: bool) -> bool:
-        candidate = rel_path.lower() + ("/" if is_dir else "")
-        return self.deny.match_file(candidate)
+        lowered = rel_path.lower()
+        if self.deny.match_file(lowered + "/" if is_dir else lowered):
+            return True
+        if is_dir or not self.name_deny.match_file(lowered):
+            return False
+        detected = detect(rel_path)
+        return detected is None or detected[0] != "code"
 
     def is_ignored(self, rel_path: str, is_dir: bool) -> bool:
         if self.is_denied(rel_path, is_dir):
