@@ -1,0 +1,23 @@
+# Built-in embedder profiles. Keys match an Ollama model name, or its family (name before ':').
+# Users add/override profiles under [embedders."<name>"] in their ken config.
+# Templates must contain {text}. max_input_tokens caps chunk size (x0.8) for that model.
+
+[embedders."nomic-embed-text"]
+query_template = "search_query: {text}"
+doc_template = "search_document: {text}"
+max_input_tokens = 2048
+
+[embedders."qwen3-embedding"]
+query_template = "Instruct: Given a code search query, retrieve relevant code snippets and documentation\nQuery: {text}"
+doc_template = "{text}"
+max_input_tokens = 8192
+
+[embedders."embeddinggemma"]
+query_template = "task: search result | query: {text}"
+doc_template = "title: none | text: {text}"
+max_input_tokens = 2048
+
+[embedders."all-minilm"]
+query_template = "{text}"
+doc_template = "{text}"
+max_input_tokens = 256

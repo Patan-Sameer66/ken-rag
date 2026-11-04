@@ -45,6 +45,10 @@
 - `tests/conftest.py` isolates global config and auto-skips `@pytest.mark.ollama` when Ollama is down.
 - LanceDB: use `table.create_index("search_text", config=FTS())` (`create_fts_index` deprecated).
 
+### P1 (in progress, main checkout; P2 runs in parallel worktree session `ken-p2-ingest`, branch `p2-ingest`)
+- [x] T1 profiles (`models/profiles.toml` + `profiles.py`: exact → `:latest` → family lookup, generic fallback, brace-safe `render`, `profile_hash` = model+templates) + `models/tokens.py`.
+- [ ] T2 ollama client · T3 OllamaEmbedder · T4 cache + fastembed · T5 LLM · T6 hardware · T7 verify/review/tag
+
 ## Decisions log
 - 2026-11-04: Spec v3 written (fixes, swappable models, quality + speed upgrades, testing/VMs).
 - 2026-11-04: Local-git direct mode; checkpoint = commit per task + `phase-X-done` tag.
