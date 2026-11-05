@@ -23,6 +23,8 @@ class Span:
     page_start: int | None = None
     page_end: int | None = None
     cell: int | None = None
+    # every definition inside this span: (qualified name, line_start, line_end), e.g. ("Store.get", 2, 4)
+    symbols: tuple[tuple[str, int, int], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -46,6 +48,21 @@ class Chunk:
     symbol_type: SymbolType | None
     parent_symbol: str | None
     is_fallback: bool
+    symbols: str = ""  # encode_symbols(Span.symbols): lets find_symbol cite methods inside a whole-class chunk
+
+
+def encode_symbols(entries: tuple[tuple[str, int, int], ...]) -> str:
+    return "\n".join(f"{name}\t{start}\t{end}" for name, start, end in entries)
+
+
+def decode_symbols(encoded: str | None) -> list[tuple[str, int, int]]:
+    out = []
+    for line in (encoded or "").split("\n"):
+        name, _, rest = line.partition("\t")
+        start, _, end = rest.partition("\t")
+        if name and start.isdigit() and end.isdigit():
+            out.append((name, int(start), int(end)))
+    return out
 
 
 @dataclass(frozen=True)

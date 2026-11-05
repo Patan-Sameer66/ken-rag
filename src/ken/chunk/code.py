@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
+from dataclasses import replace
 
 from ken.chunk.py_ast import extract_python_definitions
 from ken.chunk.treesitter import extract_definitions, has_syntax_errors
@@ -61,20 +62,33 @@ class _Builder:
             spans.extend(self.emit(definition, parent=None, parent_kind=None))
         return sorted(spans, key=lambda s: (s.line_start, s.line_end))
 
-    def emit(self, d: Definition, parent: str | None, parent_kind: str | None) -> list[Span]:
+    def emit(self, d: Definition, parent: str | None, parent_kind: str | None, prefix: str = "") -> list[Span]:
         symbol_type = _symbol_type(d, parent_kind)
         owner = d.owner or parent
+        qualified = _qualified(d, prefix)
+        own = (self.entry(d, qualified),)
         text = self.rows(d.start_row, d.end_row)
         too_big = estimate_tokens(text, "code") > self.cap
         if d.kind != "function" and d.children and too_big:
             residual = self.residual(d.start_row, d.end_row, d.children, d.name, symbol_type, d.signature, owner)
-            spans = [s for s in residual if not _only_signature(s.text, d.signature)]
+            spans = [replace(s, symbols=own) for s in residual if not _only_signature(s.text, d.signature)]
             for child in d.children:
-                spans.extend(self.emit(child, parent=d.name, parent_kind=d.kind))
+                spans.extend(self.emit(child, parent=d.name, parent_kind=d.kind, prefix=qualified))
             return spans
         if too_big:
-            return self.split(d, symbol_type, owner)
-        return [self.span(text, d.start_row, d.end_row, d.name, symbol_type, owner, d.signature)]
+            return [replace(part, symbols=own) for part in self.split(d, symbol_type, owner)]
+        span = self.span(text, d.start_row, d.end_row, d.name, symbol_type, owner, d.signature)
+        return [replace(span, symbols=tuple(self.entries(d, qualified)))]
+
+    def entry(self, d: Definition, qualified: str) -> tuple[str, int, int]:
+        return (qualified, self.offset + d.start_row + 1, self.offset + d.end_row + 1)
+
+    def entries(self, d: Definition, qualified: str) -> list[tuple[str, int, int]]:
+        """The definition and everything nested in it, so a whole-class chunk still names its methods."""
+        out = [self.entry(d, qualified)]
+        for child in d.children:
+            out.extend(self.entries(child, _qualified(child, qualified)))
+        return out
 
     def split(self, d: Definition, symbol_type: SymbolType, owner: str | None) -> list[Span]:
         header = "\n".join(part for part in (d.signature, d.doc) if part)
@@ -133,6 +147,12 @@ class _Builder:
         signature: str | None,
     ) -> Span:
         return Span(text, self.offset + start + 1, self.offset + end + 1, name, symbol_type, parent, signature or None)
+
+
+def _qualified(d: Definition, prefix: str) -> str:
+    if prefix:
+        return f"{prefix}.{d.name}"
+    return f"{d.owner}.{d.name}" if d.owner else d.name
 
 
 def _only_signature(text: str, signature: str) -> bool:
@@ -198,6 +218,7 @@ def _merge_small(spans: list[Span], lines: Sequence[str], cap: int, first_line: 
                 prev.symbol_type,
                 prev.parent_symbol,
                 prev.signature,
+                symbols=prev.symbols + span.symbols,
             )
         else:
             merged.append(span)

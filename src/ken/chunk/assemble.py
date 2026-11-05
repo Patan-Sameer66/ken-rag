@@ -11,7 +11,7 @@ from ken.chunk.code import chunk_code
 from ken.chunk.context_header import HEADER_RESERVE_TOKENS, build_header, file_imports, with_header
 from ken.chunk.identifiers import search_text
 from ken.chunk.prose import prose_spans
-from ken.chunk.types import Chunk, ChunkedFile, Span
+from ken.chunk.types import Chunk, ChunkedFile, Span, encode_symbols
 from ken.config import ChunkSettings, Settings
 from ken.ingest.secrets import SecretFinding, scan_secrets
 from ken.ingest.types import SourceFile
@@ -64,6 +64,7 @@ def _chunk(source: SourceFile, span: Span, index: int, embed: str, digest: str, 
         symbol_type=span.symbol_type,
         parent_symbol=span.parent_symbol,
         is_fallback=span.is_fallback,
+        symbols=encode_symbols(span.symbols),
     )
 
 

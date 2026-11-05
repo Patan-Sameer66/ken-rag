@@ -85,6 +85,7 @@ class Chunk:
     symbol_name: str | None  # merged tiny siblings: "a, b, c" (max 3) — split on ", " for find_symbol
     symbol_type: Literal["function","method","class","module","doc"] | None
     parent_symbol: str | None; is_fallback: bool
+    symbols: str             # encode_symbols(((qualified, start, end), ...)) — all defs inside (schema v2)
 @dataclass(frozen=True)
 class ChunkedFile: chunks: tuple[Chunk, ...]; warnings: tuple[str, ...]; used_fallback: bool
 def chunk_file(f: SourceFile, settings: Settings, profile: EmbedderProfile) -> ChunkedFile
@@ -112,7 +113,7 @@ def sql_string(value) -> str                        # always use for filters on 
 ```
 P5 adds search helpers on top of `Index.table` (vector / fts / find_symbol / read_lines) in `ken.search`.
 
-## Search (P5)
+## Search (P5)  — `ken.search.{types,query,hybrid,symbols}`
 ```python
 @dataclass(frozen=True)
 class SearchFilters: lang: str | None = None; path_glob: str | None = None; symbol_type: str | None = None
@@ -120,11 +121,14 @@ class SearchFilters: lang: str | None = None; path_glob: str | None = None; symb
 class Explain: vector_rank: int | None; fts_rank: int | None; fused: float; boosts: tuple[str, ...]
 @dataclass(frozen=True)
 class SearchResult:
-    rel_path: str; line_start: int; line_end: int; page: int | None; cell: int | None
-    symbol_name: str | None; symbol_type: str | None; score: float; snippet: str; explain: Explain | None
+    rel_path; line_start; line_end; page; cell; symbol_name; symbol_type; parent_symbol; language
+    score: float; snippet: str; truncated: bool; explain: Explain | None
+    location -> "path:12-40" | "doc.pdf p.3" | "nb.ipynb cell 4 (lines a-b)";  symbol -> "Parent.name"
 @dataclass(frozen=True)
-class SearchResponse: results: tuple[SearchResult, ...]; degraded: bool; stale_files: int; notes: tuple[str, ...]
-def search(index: Index, embedder: Embedder | None, query: str, k: int = 5,
-           filters: SearchFilters = SearchFilters(), explain: bool = False, rerank: bool | None = None) -> SearchResponse
+class SearchResponse: query; results: tuple[SearchResult, ...]; degraded: bool; stale_files: int; notes: tuple[str, ...]
+    def to_json(self) -> dict          # `ken search --json` / MCP structured content
+def search(index, embedder | None, query, k=5, filters=None, explain=False, rerank=None, *,
+           config: SearchSettings | None = None, snippet_lines=40, snippet_chars=1500) -> SearchResponse
+def find_symbol(index, name, symbol_type=None, *, limit=20, snippet_lines=40, snippet_chars=1500) -> list[SearchResult]
 ```
-`--json` output = `SearchResponse` as JSON (schema in `tests/fixtures/search.schema.json`).
+Vector side: cosine over rows with vectors; FTS side on `fts_terms(query)` (sanitized `search_text`). Weighted RRF (identifier queries 0.4/0.6, natural 0.65/0.35), exact-symbol boost from the `symbols` column, path glob post-filter, overlap dedupe. Embedder down -> `degraded=True`, keyword results. `find_symbol` returns the matched definition's own lines (method inside a whole-class chunk).

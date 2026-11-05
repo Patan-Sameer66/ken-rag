@@ -8,7 +8,7 @@ import pyarrow as pa
 
 from ken.chunk.types import Chunk
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2  # v2: `symbols` column (contained definitions with line ranges)
 TABLE_NAME = "chunks"
 
 
@@ -32,6 +32,7 @@ def chunk_schema(dim: int) -> pa.Schema:
             pa.field("symbol_type", pa.string()),
             pa.field("parent_symbol", pa.string()),
             pa.field("is_fallback", pa.bool_(), nullable=False),
+            pa.field("symbols", pa.string(), nullable=False),
             pa.field("vector", pa.list_(pa.float32(), dim)),  # null until embedded (P4b progressive)
         ]
     )

@@ -4,9 +4,9 @@
 > Run `git status` first; recover any uncommitted work before new tasks. Update this file in the same commit as every task.
 
 ## Current
-- **Phase:** P0-P4b done on main. Next: **P5 hybrid search + `ken search`**.
-- **Last finished task:** P4b + review fixes + tree-sitter pin (428 tests).
-- **Next task:** P5.1 `search/query.py` (identifier detection -> weights) using `ken.chunk.identifiers`.
+- **Phase:** P0-P5 done on main. Next: **P6a eval harness**.
+- **Last finished task:** P5 hybrid search (441 tests).
+- **Next task:** P6a.1 `eval/dataset.py` (yaml schema with pinned repo commit + questions).
   - User priority: build the complete v1 first; real runtime testing later.
   - Embedder model not pulled yet (`ollama pull nomic-embed-text`) - user will do it or ask before P4.
 - **Blockers / notes:** Ollama installed but not running (`ollama serve`). `uv` network calls need `UV_SYSTEM_CERTS=1`. No `gh` CLI (local git only). Docker image `docker/Dockerfile.clean` written but not built yet (built in P12a).
@@ -24,7 +24,7 @@
 | P3b | Prose, headers, identifiers, secrets | P3a | done | phase-3b-done |
 | P4a | Store + sync incremental index | P3b | done | phase-4a-done |
 | P4b | Progressive embed, cache, reindex | P4a | done | phase-4b-done |
-| P5 | Hybrid search + `ken search` | P4b | todo | |
+| P5 | Hybrid search + `ken search` | P4b | done | phase-5-done |
 | P6a | Eval harness | P5 | todo | |
 | P6b | Dataset + run + DECISION (gate, HUMAN) | P6a | todo | |
 | P7 | `ken mcp` (HUMAN check at end) | P6b | todo | |
@@ -61,6 +61,11 @@
 - Security review #1 (security-reviewer agent) → 3 HIGH, 5 MEDIUM, 4 LOW. Fixed: HIGH ReDoS via repo `.gitignore` (pathspec backtracking; new `ingest/ignore_file.py`: ≤64 KB, ≤2000 lines, ≤512 chars/line, ≤3 `**` per line, ≤2 `*` per segment, symlinked ignore files skipped); HIGH junction escape on py<3.12 (every dir realpath-checked inside root); HIGH deep-JSON notebook `RecursionError` aborting walk (parse() maps RecursionError/MemoryError/ValueError/TypeError → ParseError; walker catches any parser exception as a reported skip). MEDIUM: all file symlinks skipped (in-root link to `.env` bypassed deny); name-deny exemption limited to general-purpose languages (secrets.sh/.ps1/.sql denied); private-key finding spans body to END marker (or 16 KB) via bounded search (quadratic regex found + fixed); PDF caps 2000 pages / 5 M chars; charset detection on 64 KB sample. LOW: S_ISREG check + `O_NOFOLLOW|O_NONBLOCK` open + fstat; git stdout decoded as UTF-8 (non-ASCII toplevel was mojibake on Windows), `core.fsmonitor=false`, `GIT_OPTIONAL_LOCKS=0`; extra_deny `!` negations rejected; added gitlab/npm/hf/xapp/sendgrid formats, trailing `\b` → `(?![A-Za-z0-9])`. Not done: PDF wall-clock timeout (needs worker process — revisit with P3a process pool), JWT / `password=` heuristics (too noisy).
 - Security review #2 (verification): items 2–12 verified; HIGH ReDoS bypass reopened (`"**/" + "*a*/"*8 + "**"` passed per-segment caps, 80 s/match). Fixed: also ≤6 `*` per line and ≤4 wildcard-bearing segments per line (exhaustive probe of all patterns within caps: worst ~4 ms on 40-deep paths). Remaining open, all ≤ MEDIUM: PDF wall-clock timeout; git repo-local config not neutralised beyond fsmonitor (LOW); extra_deny lowercasing alters `[A-Z]` classes (LOW); tokens > 255 chars only partly spanned (LOW).
 - Security review #3 (focused, interrupted by pause): found `*a*/*a*/*a*/` (L^3 on 255-char names). Fixed in `c1646f8`: ≤1 multi-star segment per line + per-ignore-file 2 s cumulative match budget (`BudgetedSpec`; disabling only re-includes repo files, built-in deny list never budgeted). No CRITICAL/HIGH open → tagged per user rule. **Deferred to P12b security pass:** PDF wall-clock timeout, git repo-local config neutralisation, extra_deny `[A-Z]` lowercasing, >255-char token spans.
+
+### P5 (done)
+- `search/types.py`, `search/query.py` (identifier detection -> weights; `fts_terms` sanitizes operators/quotes), `search/hybrid.py` (`search`), `search/symbols.py` (`find_symbol`), CLI `ken search` (Rich + syntax-highlighted snippets, `--json`, `--explain`, `--lang/--path/--type`, `-n` lines).
+- Found + fixed: small classes kept whole hid their methods from symbol boosts/find_symbol -> new `symbols` column (qualified name + own line range for every contained definition), **schema v2** (old indexes -> `ken reindex`).
+- p50 latency 18 ms on this repo's index (FakeEmbedder). `rerank` param accepted, no-op until P8.
 
 ### P4b (done)
 - Progressive: phase 1 = rows (vector NULL) + FTS + files.json; phase 2 = `embed_pending` (batches of 256, `Index.pending` + `Index.set_vectors` via partial-column `merge_insert`). Ollama errors in phase 2 -> `AddReport.pending/embedding_error`, keyword search still works, next `ken add` resumes. `meta.embedding_complete` tracks it; `ken status` shows %.
@@ -107,6 +112,7 @@
 - 2026-11-04 (P0) LanceDB 0.41 probe: native FTS (`use_tantivy=False`) also matches rows added after index build (flat search on unindexed part) → refresh is perf-only, not correctness; nullable `vector` + `where("vector IS NOT NULL", prefilter=True)` works; `merge_insert("chunk_id")` works; each write adds a version → cleanup needed.
 - 2026-11-04 (P0): `uv` needs `UV_SYSTEM_CERTS=1` on this host (TLS interception).
 
+- 2026-11-05 (P5): schema v2 adds `symbols` column; INTERFACES Search section rewritten to the real API.
 - 2026-11-05 (P4b): tree-sitter pinned to 0.25.2 (0.26.0 node-lifetime crash).
 
 - 2026-11-05 (P4b): tree-sitter pinned to 0.25.2 (0.26.0 node-lifetime crash).
