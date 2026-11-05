@@ -5,8 +5,8 @@
 
 ## Current
 - **Phase:** P0-P6a done; P6b deferred (HUMAN-GATE); P7 built, waiting on its HUMAN-GATE. Next: **P8**, then P10, P9, P11.
-- **Last finished task:** P7 `ken mcp` + security review fixes (470 tests).
-- **Next task:** P8.1 `answer/context.py` (small-to-big expansion, token budget). P7 tag after user's HUMAN-GATE.
+- **Last finished task:** P8.1-8.4 context builder, repo map, reranker, eval rerank axis (489 tests).
+- **Next task:** P8 review (python-reviewer + rag-pipeline-reviewer), then P10 `ken setup` + `ken model`. P7 tag after user's HUMAN-GATE.
   - User priority: build the complete v1 first; real runtime testing later.
   - Embedder model not pulled yet (`ollama pull nomic-embed-text`) - user will do it or ask before P4.
 - **Blockers / notes:** Ollama installed but not running (`ollama serve`). `uv` network calls need `UV_SYSTEM_CERTS=1`. No `gh` CLI (local git only). Docker image `docker/Dockerfile.clean` written but not built yet (built in P12a).
@@ -29,7 +29,7 @@
 | P6a | Eval harness | P5 | done | phase-6a-done |
 | P6b | Dataset + run + DECISION (gate, HUMAN) | P6a | waiting on user (deferred) | |
 | P7 | `ken mcp` (HUMAN check at end) | P6b | built, waiting on user (HUMAN-GATE) | |
-| P8 | Context builder + reranker | P6b | todo | |
+| P8 | Context builder + reranker | P6b | in progress (review) | |
 | P9 | `ken ask` | P8 | todo | |
 | P10 | `ken setup` + `ken model` | P6b | todo | |
 | P11 | `ken chat` TUI | P9 | todo | |
@@ -62,6 +62,12 @@
 - Security review #1 (security-reviewer agent) → 3 HIGH, 5 MEDIUM, 4 LOW. Fixed: HIGH ReDoS via repo `.gitignore` (pathspec backtracking; new `ingest/ignore_file.py`: ≤64 KB, ≤2000 lines, ≤512 chars/line, ≤3 `**` per line, ≤2 `*` per segment, symlinked ignore files skipped); HIGH junction escape on py<3.12 (every dir realpath-checked inside root); HIGH deep-JSON notebook `RecursionError` aborting walk (parse() maps RecursionError/MemoryError/ValueError/TypeError → ParseError; walker catches any parser exception as a reported skip). MEDIUM: all file symlinks skipped (in-root link to `.env` bypassed deny); name-deny exemption limited to general-purpose languages (secrets.sh/.ps1/.sql denied); private-key finding spans body to END marker (or 16 KB) via bounded search (quadratic regex found + fixed); PDF caps 2000 pages / 5 M chars; charset detection on 64 KB sample. LOW: S_ISREG check + `O_NOFOLLOW|O_NONBLOCK` open + fstat; git stdout decoded as UTF-8 (non-ASCII toplevel was mojibake on Windows), `core.fsmonitor=false`, `GIT_OPTIONAL_LOCKS=0`; extra_deny `!` negations rejected; added gitlab/npm/hf/xapp/sendgrid formats, trailing `\b` → `(?![A-Za-z0-9])`. Not done: PDF wall-clock timeout (needs worker process — revisit with P3a process pool), JWT / `password=` heuristics (too noisy).
 - Security review #2 (verification): items 2–12 verified; HIGH ReDoS bypass reopened (`"**/" + "*a*/"*8 + "**"` passed per-segment caps, 80 s/match). Fixed: also ≤6 `*` per line and ≤4 wildcard-bearing segments per line (exhaustive probe of all patterns within caps: worst ~4 ms on 40-deep paths). Remaining open, all ≤ MEDIUM: PDF wall-clock timeout; git repo-local config not neutralised beyond fsmonitor (LOW); extra_deny lowercasing alters `[A-Z]` classes (LOW); tokens > 255 chars only partly spanned (LOW).
 - Security review #3 (focused, interrupted by pause): found `*a*/*a*/*a*/` (L^3 on 255-char names). Fixed in `c1646f8`: ≤1 multi-star segment per line + per-ignore-file 2 s cumulative match budget (`BudgetedSpec`; disabling only re-includes repo files, built-in deny list never budgeted). No CRITICAL/HIGH open → tagged per user rule. **Deferred to P12b security pass:** PDF wall-clock timeout, git repo-local config neutralisation, extra_deny `[A-Z]` lowercasing, >255-char token spans.
+
+### P8 (in progress)
+- `answer/context.py`: pure `pack()` (greedy rank order; chunk full -> line-truncated (>= 3 lines) -> dropped; outlines added in a 2nd pass only if they fit; contained duplicates skipped) + `build_context()` (small-to-big: body = full chunk lines from indexed rows, never re-read from disk; outline = parent class members or file top-level defs, `→` marks the hit). Budget check = conservative `estimate_tokens(..., "code")` on the joined render. Property test: 400 seeded random cases (no hypothesis dep).
+- `answer/repomap.py`: levels 12 syms/file -> 4 -> 4 for source only -> none -> priority-ranked file subset + "… N more files". Under budget for this repo at 0..100k tokens.
+- `search/rerank.py`: fastembed `TextCrossEncoder`, strictly offline load, process-wide cache per model; `search(rerank=..., reranker=...)`. fastembed is NOT installed here (optional extra) -> only fake-scorer tests.
+- Eval: `ken eval --rerank on,off` (hybrid only). **P8.4 decision (default-on only if R@5 +2 pts and p50 < 500 ms) deferred to the P6b run** (needs embedder + `ken model pull --onnx BAAI/bge-reranker-base`, which P10 adds). `rerank` stays off.
 
 ### P7 (built; HUMAN-GATE open)
 - **mcp 2.3.0: FastMCP renamed `MCPServer` (`mcp.server.mcpserver`)**; `ToolError` -> `is_error` result; sync tools run in worker threads (service serializes with a lock). SDK stdio transport already diverts fd 1 to stderr while serving.
@@ -136,6 +142,7 @@
 - 2026-11-05 (P4b): tree-sitter pinned to 0.25.2 (0.26.0 node-lifetime crash).
 
 ## Change log (plan mutations)
+- 2026-11-05 (P8): INTERFACES — `search(..., reranker=)`, new Answer context section; P8.4 rerank decision deferred with P6b.
 - 2026-11-05: P6b (HUMAN-GATE) deferred; P7/P8/P10 start on provisional defaults (nomic-embed-text) per user instruction "focus on building a complete one first". Defaults revisited when P6b runs.
 - 2026-11-05 (P4a): INTERFACES Store section rewritten to the real API (`add_folder`, module `write_lock`).
 - 2026-11-05 (P3b): INTERFACES — `chunk_file -> ChunkedFile`, position-independent `chunk_id`, duplicates kept.

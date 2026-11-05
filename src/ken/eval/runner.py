@@ -37,6 +37,7 @@ class EvalConfig:
     mode: str
     chunking: str = "treesitter"
     headers: bool = True
+    rerank: bool = False  # cross-encoder over the top hybrid candidates (P8)
 
     @property
     def label(self) -> str:
@@ -44,7 +45,8 @@ class EvalConfig:
             return "ripgrep baseline"
         if self.mode == "fts":
             return f"keyword only | {self.chunking}"
-        return f"{self.mode} | {self.embedder} | {self.chunking}{'' if self.headers else ' | no headers'}"
+        suffix = ("" if self.headers else " | no headers") + (" | rerank" if self.rerank else "")
+        return f"{self.mode} | {self.embedder} | {self.chunking}{suffix}"
 
 
 @dataclass(frozen=True)
@@ -142,7 +144,15 @@ def _run_ken(
         rankings, timings = {}, []
         for question in dataset.questions:
             t0 = time.perf_counter()
-            response = search(index, query_embedder, question.text, k=TOP_K, mode=config.mode, config=tuned.search)
+            response = search(
+                index,
+                query_embedder,
+                question.text,
+                k=TOP_K,
+                rerank=config.rerank,
+                mode=config.mode,
+                config=tuned.search,
+            )
             timings.append(time.perf_counter() - t0)
             rankings[question.id] = [(r.rel_path, r.symbol) for r in response.results]
     finally:

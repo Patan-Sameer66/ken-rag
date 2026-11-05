@@ -128,7 +128,26 @@ class SearchResult:
 class SearchResponse: query; results: tuple[SearchResult, ...]; degraded: bool; stale_files: int; notes: tuple[str, ...]
     def to_json(self) -> dict          # `ken search --json` / MCP structured content
 def search(index, embedder | None, query, k=5, filters=None, explain=False, rerank=None, *,
-           config: SearchSettings | None = None, snippet_lines=40, snippet_chars=1500) -> SearchResponse
+           config: SearchSettings | None = None, snippet_lines=40, snippet_chars=1500,
+           mode="hybrid", reranker: Reranker | None = None) -> SearchResponse
 def find_symbol(index, name, symbol_type=None, *, limit=20, snippet_lines=40, snippet_chars=1500) -> list[SearchResult]
 ```
 Vector side: cosine over rows with vectors; FTS side on `fts_terms(query)` (sanitized `search_text`). Weighted RRF (identifier queries 0.4/0.6, natural 0.65/0.35), exact-symbol boost from the `symbols` column, path glob post-filter, overlap dedupe. Embedder down -> `degraded=True`, keyword results. `find_symbol` returns the matched definition's own lines (method inside a whole-class chunk).
+
+`rerank` (default `config.rerank`) reorders the top `RERANK_TOP`=30 deduped candidates with a cross-encoder (`ken.search.rerank`: `Reranker.score(query, docs) -> list[float]`, `FastembedReranker`, `get_reranker(model)`, `download_reranker`). Failure -> fused order + note.
+
+## Answer context (P8)  — `ken.answer.{context,repomap}`
+```python
+@dataclass(frozen=True)
+class ContextPiece: rel_path; location; line_start; line_end; symbol; language; body: str; outline: str = ""
+@dataclass(frozen=True)
+class ContextBlock: piece; body; text; truncated: bool; with_outline: bool
+@dataclass(frozen=True)
+class ContextPack: blocks; budget: int; dropped: int;  render() -> str;  tokens -> int
+def context_budget(num_ctx, answer_reserve, overhead_tokens) -> int
+def count_tokens(text) -> int                         # conservative (code) estimate used for all budgets
+def pack(pieces, budget) -> ContextPack               # count_tokens(render()) <= budget, rank order kept
+def build_context(index, results: Sequence[SearchResult], budget) -> ContextPack   # small-to-big
+def build_repo_map(index, budget) -> str              # tree + top-level symbols, degrades to fit
+```
+Blocks are numbered `### [n] location · symbol` — P9 citations refer to these numbers.

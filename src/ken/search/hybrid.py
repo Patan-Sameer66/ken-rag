@@ -13,6 +13,7 @@ from ken.errors import KenError
 from ken.log import get_logger, log_query
 from ken.models.embedder import Embedder
 from ken.search.query import QueryPlan, plan_query
+from ken.search.rerank import RERANK_TOP, Reranker, get_reranker, rerank_order
 from ken.search.types import Explain, SearchFilters, SearchResponse, SearchResult
 from ken.store.db import Index, sql_string
 
@@ -52,10 +53,13 @@ def search(
     snippet_lines: int = 40,
     snippet_chars: int = 1500,
     mode: str = "hybrid",
+    reranker: Reranker | None = None,
 ) -> SearchResponse:
     """Top-k chunks for `query`. Works keyword-only (degraded) when the embedder is unavailable.
 
     `mode` = "vector" | "fts" restricts retrieval to one side (used by the eval harness).
+    `rerank` (default: `config.rerank`) reorders the top candidates with a cross-encoder; `reranker`
+    injects one (tests, eval), otherwise the configured fastembed model is loaded offline.
     """
     log_query(_log, query)
     filters = filters or SearchFilters()
@@ -72,11 +76,40 @@ def search(
     fts_rows = [] if mode == "vector" else _fts_side(index, plan, where, candidates, notes)
     fused = _fuse(vector_rows, fts_rows, plan, rrf_k)
     ranked = [c for c in fused if _path_ok(c.row["rel_path"], filters.path_glob)]
-    ranked = _dedupe(sorted(ranked, key=lambda c: c.score, reverse=True))[: max(1, k)]
+    ranked = _dedupe(sorted(ranked, key=lambda c: c.score, reverse=True))
+    if rerank if rerank is not None else bool(config and config.rerank):
+        ranked = _rerank(query, ranked, reranker or _configured_reranker(config), notes)
+    ranked = ranked[: max(1, k)]
     if not index.meta.embedding_complete:
         notes.append("Some chunks are not embedded yet (run `ken add .`); they are found by keyword only.")
     results = tuple(_result(c, explain, snippet_lines, snippet_chars) for c in ranked)
     return SearchResponse(query=query, results=results, degraded=degraded, notes=tuple(notes))
+
+
+def _configured_reranker(config: SearchSettings | None) -> Reranker | None:
+    return get_reranker(config.rerank_model) if config and config.rerank_model else None
+
+
+def _rerank(query: str, ranked: list[_Candidate], reranker: Reranker | None, notes: list[str]) -> list[_Candidate]:
+    """Cross-encoder order for the top RERANK_TOP candidates; the rest keep their fused order."""
+    head, tail = ranked[:RERANK_TOP], ranked[RERANK_TOP:]
+    if reranker is None or not head:
+        if reranker is None:
+            notes.append("Reranking is on but no rerank model is configured ([search].rerank_model).")
+        return ranked
+    documents = [c.row["rel_path"] + "\n" + c.row["text"] for c in head]
+    try:
+        order = rerank_order(query, documents, reranker)
+    except KenError as exc:
+        notes.append(f"Reranking unavailable ({exc.message}); showing fused order.")
+        return ranked
+    reordered = []
+    for position, score in order:
+        cand = head[position]
+        cand.boosts.append(f"rerank {score:.3f}")
+        cand.score = score
+        reordered.append(cand)
+    return reordered + tail
 
 
 def where_clause(filters: SearchFilters) -> str | None:
