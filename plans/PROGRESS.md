@@ -5,8 +5,8 @@
 
 ## Current
 - **Phase:** P0-P3b done on main. Next: **P4a store + sync incremental index**.
-- **Last finished task:** P3b + RAG review fixes (391 tests).
-- **Next task:** P4a.1 `store/schema.py` (Arrow schema from `Chunk`, meta.json, files.json).
+- **Last finished task:** P4a store/indexer/CLI (408 tests); review running.
+- **Next task:** apply P4a review findings, tag `phase-4a-done`, then P4b (progressive embedding, reindex swap).
   - User priority: build the complete v1 first; real runtime testing later.
   - Embedder model not pulled yet (`ollama pull nomic-embed-text`) - user will do it or ask before P4.
 - **Blockers / notes:** Ollama installed but not running (`ollama serve`). `uv` network calls need `UV_SYSTEM_CERTS=1`. No `gh` CLI (local git only). Docker image `docker/Dockerfile.clean` written but not built yet (built in P12a).
@@ -61,6 +61,12 @@
 - Security review #1 (security-reviewer agent) → 3 HIGH, 5 MEDIUM, 4 LOW. Fixed: HIGH ReDoS via repo `.gitignore` (pathspec backtracking; new `ingest/ignore_file.py`: ≤64 KB, ≤2000 lines, ≤512 chars/line, ≤3 `**` per line, ≤2 `*` per segment, symlinked ignore files skipped); HIGH junction escape on py<3.12 (every dir realpath-checked inside root); HIGH deep-JSON notebook `RecursionError` aborting walk (parse() maps RecursionError/MemoryError/ValueError/TypeError → ParseError; walker catches any parser exception as a reported skip). MEDIUM: all file symlinks skipped (in-root link to `.env` bypassed deny); name-deny exemption limited to general-purpose languages (secrets.sh/.ps1/.sql denied); private-key finding spans body to END marker (or 16 KB) via bounded search (quadratic regex found + fixed); PDF caps 2000 pages / 5 M chars; charset detection on 64 KB sample. LOW: S_ISREG check + `O_NOFOLLOW|O_NONBLOCK` open + fstat; git stdout decoded as UTF-8 (non-ASCII toplevel was mojibake on Windows), `core.fsmonitor=false`, `GIT_OPTIONAL_LOCKS=0`; extra_deny `!` negations rejected; added gitlab/npm/hf/xapp/sendgrid formats, trailing `\b` → `(?![A-Za-z0-9])`. Not done: PDF wall-clock timeout (needs worker process — revisit with P3a process pool), JWT / `password=` heuristics (too noisy).
 - Security review #2 (verification): items 2–12 verified; HIGH ReDoS bypass reopened (`"**/" + "*a*/"*8 + "**"` passed per-segment caps, 80 s/match). Fixed: also ≤6 `*` per line and ≤4 wildcard-bearing segments per line (exhaustive probe of all patterns within caps: worst ~4 ms on 40-deep paths). Remaining open, all ≤ MEDIUM: PDF wall-clock timeout; git repo-local config not neutralised beyond fsmonitor (LOW); extra_deny lowercasing alters `[A-Z]` classes (LOW); tokens > 255 chars only partly spanned (LOW).
 - Security review #3 (focused, interrupted by pause): found `*a*/*a*/*a*/` (L^3 on 255-char names). Fixed in `c1646f8`: ≤1 multi-star segment per line + per-ignore-file 2 s cumulative match budget (`BudgetedSpec`; disabling only re-includes repo files, built-in deny list never budgeted). No CRITICAL/HIGH open → tagged per user rule. **Deferred to P12b security pass:** PDF wall-clock timeout, git repo-local config neutralisation, extra_deny `[A-Z]` lowercasing, >255-char token spans.
+
+### P4a (in review)
+- `store/schema.py` (Arrow schema; `vector` = nullable `fixed_size_list<float32>[dim]`), `store/meta.py` (`Meta`, `FileEntry`, atomic JSON with Windows replace retries), `store/db.py` (`Index.open/create`, `write_lock` -> `IndexLocked`, `delete_files` with `sql_string`, `add_chunks`, `refresh` = FTS index create-once + `optimize(cleanup_older_than=VERSION_RETENTION=5min)`), `store/indexer.py` (`open_or_create`, `index_folder` -> `AddReport`), `store/status.py`, CLI `add/status/list/clear`.
+- LanceDB notes: `to_lance()` needs pylance (not installed) -> column scans via `table.search().select([...]).limit(None)`; `optimize(cleanup_older_than=0)` breaks concurrent readers -> 5 min retention; `LANCE_LOG=error` set before import (Rust deprecation chatter); readers use `read_consistency_interval=0`.
+- Index is self-healing: rows deleted before re-add, files.json checkpoint per 256-chunk flush, orphan sweep (`indexed_paths() - files.json`).
+- Smoke (fake embedder) on `src/ken`: 57 files -> 378 chunks in 0.6 s; re-run embeds nothing.
 
 ### P3b (done)
 - `chunk/prose.py` (headings -> paragraphs/fenced blocks -> sentences, packed under cap with ~12% overlap inside a section; heading opens a new chunk once current is >=25% full; oversized fences split by lines; `symbol_type="doc"`, `symbol_name` = section heading), `chunk/identifiers.py` (`search_text`), `chunk/context_header.py` (File / Symbol / Signature / relevant Imports; 80-token reserve), `chunk/assemble.py` (`chunk_file`).
