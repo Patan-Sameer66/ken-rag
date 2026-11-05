@@ -4,14 +4,11 @@
 > Run `git status` first; recover any uncommitted work before new tasks. Update this file in the same commit as every task.
 
 ## Current
-- **Phase:** P1 done (tag `phase-1-done` on main). P2 running in worktree session `ken-p2-ingest` (branch `claude/p2-ingest-0f71ea`, worktree `.claude/worktrees/p2-ingest-0f71ea`).
-- **Last finished task:** P1 verify + review fixes (128 unit tests, live LLM test passes).
-- **Next task (resume here, paused 2026-11-05 by user):**
-  1. Finish P2 in worktree `.claude/worktrees/p2-ingest-0f71ea` (branch `claude/p2-ingest-0f71ea`, last commit `35f2b1f`). It has **uncommitted edits** in `src/ken/ingest/ignore.py`, `ignore_file.py`, `tests/unit/ingest/test_ingest_ignore.py` from a stopped security-fix turn → inspect diff, run tests, commit or restore.
-  2. Rule from user: tag `phase-2-done` once no CRITICAL/HIGH security findings are open; defer MEDIUM/LOW to P12b. No more review rounds.
-  3. **User pre-approved merging P2 into main** once tagged (`git merge refs/heads/claude/p2-ingest-0f71ea`; expect PROGRESS.md conflicts only in P2 row/subsection).
-  4. Then continue P3a → onward. User priority: build the complete v1 first; real runtime testing later.
-  5. Embedder model not pulled yet (`ollama pull nomic-embed-text`) — user will do it or ask before P4.
+- **Phase:** P0, P1, P2 done and merged on main. Next: **P3a code chunking**.
+- **Last finished task:** P2 recovered fix (`c1646f8`), tagged `phase-2-done`, merged into main.
+- **Next task:** P3a.1 `chunk/treesitter.py` (consumes `ken.ingest.walker.walk` -> `SourceFile`).
+  - User priority: build the complete v1 first; real runtime testing later.
+  - Embedder model not pulled yet (`ollama pull nomic-embed-text`) - user will do it or ask before P4.
 - **Blockers / notes:** Ollama installed but not running (`ollama serve`). `uv` network calls need `UV_SYSTEM_CERTS=1`. No `gh` CLI (local git only). Docker image `docker/Dockerfile.clean` written but not built yet (built in P12a).
 
 ## Waiting on user (HUMAN-GATE)
@@ -22,7 +19,7 @@
 |---|---|---|---|---|
 | P0 | Scaffold & test harness | — | done | phase-0-done |
 | P1 | Model layer + hardware | P0 | done | phase-1-done |
-| P2 | Ingest | P0 | todo | |
+| P2 | Ingest | P0 | done | phase-2-done |
 | P3a | Code chunking | P1, P2 | todo | |
 | P3b | Prose, headers, identifiers, secrets | P3a | todo | |
 | P4a | Store + sync incremental index | P3b | todo | |
@@ -49,6 +46,21 @@
 - `main()` forces UTF-8 stdout/stderr (Windows cp1252 broke `—`/`→`).
 - `tests/conftest.py` isolates global config and auto-skips `@pytest.mark.ollama` when Ollama is down.
 - LanceDB: use `table.create_index("search_text", config=FTS())` (`create_fts_index` deprecated).
+### P2
+- [x] P2.1 `ingest/types.py` (`SourceFile`) + `ingest/git.py` (`repo_info()` → `GitInfo`; `shutil.which` + `rev-parse`, 5 s timeout, any failure → plain-folder mode).
+- Host quirk: `C:/Users/patan` is itself a git repo, so temp dirs look like repos. Ingest tests set `GIT_CEILING_DIRECTORIES` (autouse fixture in `tests/unit/ingest/conftest.py`).
+- [x] P2.2 `ingest/ignore.py`: `IgnoreRules.for_root(root, extra_deny, toplevel)` + immutable `.enter(rel_dir)`. Order: deny list (absolute, case-insensitive, kenignore cannot override) → `.kenignore` verdict → nested `.gitignore` (+ `.git/info/exclude`, ancestor gitignores up to git toplevel; deeper file wins) → junk dirs. `.kenignore` `!` can rescue gitignored/junk paths.
+- [x] P2.3 `ingest/filters.py`: NUL in first 8 KB, size cap, lockfiles, `*.min.*`/`*.map`, generated marker in first 5 lines, junk dir names.
+- [x] P2.4 `ingest/secrets.py`: `scan_secrets(text) -> tuple[SecretFinding(kind, line, start, end)]` (no secret value stored). Kinds: aws_access_key, private_key, github_token, slack_token, anthropic_key, stripe_key, openai_key, google_api_key. Bounded quantifiers (linear). Walker does NOT drop files on findings; P3b drops overlapping chunks + records warning.
+- [x] P2.5 `ingest/read.py`: utf-8-sig / utf-16 BOM → charset-normalizer (biased to cp1252/latin-1 on near-ties: it misreads short French latin-1 as cp775) → CRLF/CR→LF; `content_hash` = sha256(normalized text); `os_path()` adds `\?\` for long Windows paths.
+- [x] P2.6 `ingest/parsers/`: `detect(rel) -> (kind, language)|None` (`languages.py`, only listed types indexed; no TOML/YAML/JSON in v1 so P3a smoke on `src/ken/` sees no config files), `parse(rel, bytes) -> Parsed` raising `ParseError`. pdf: pypdf per page, pages joined by blank line, `(page, start, end_excl)`. ipynb: outputs dropped, cells keep notebook numbering, **marker line `# %% [markdown]` / `# %% [code]` before each cell** so P3b can route cells (contract tuple has no kind) — clarifying note added to INTERFACES.md Ingest (types unchanged). Fixtures: `two_pages.pdf` (+ `make_pdf.py` generator), `three_cells.ipynb`.
+- [x] P2.7 `ingest/walker.py`: `walk(root, settings, on_skip=None)` (extra optional callback; reasons: denied, ignored, junk, unsupported, too large, binary, generated, empty, parse error, unreadable, symlink dir, symlink outside root). Skipped dirs reported once as `dir/`. Symlinked dirs/junctions never entered; file symlinks only if target inside root. Size re-checked while reading. Generated-marker skip applies to code only. Empty files (e.g. bare `__init__.py`) skipped. Priority: code → docs → tests/examples (dir names + `test_*`, `*_test`, `.spec`/`.test`), mtime desc, then path.
+- Deviation from spec B.8 literal: `secrets.*` / `credentials*` deny only non-code files (smoke run on this repo dropped `src/ken/ingest/secrets.py`); code is still regex-scanned (P3b drops chunks). PDFs share the 1 MB `max_file_bytes` cap (config).
+- Verify fixture tree is built at test time (`tests/unit/ingest/ingest_tree.py`): committed `.gitignore`s would apply to this repo, `.gitattributes eol=lf` would rewrite CRLF/latin-1 bytes, and `.env`/`id_rsa` would trip scanners. Smoke: walking this repo = 61 files in 0.3 s.
+- Addendum (from coordinating session): `.ken/`, `.git/`, `.hg/`, `.svn/` always skipped at any depth via the absolute deny layer; `.kenignore`/`.gitignore` negation cannot re-include them (test `test_ken_and_vcs_dirs_always_skipped_even_with_kenignore_negation`).
+- Security review #1 (security-reviewer agent) → 3 HIGH, 5 MEDIUM, 4 LOW. Fixed: HIGH ReDoS via repo `.gitignore` (pathspec backtracking; new `ingest/ignore_file.py`: ≤64 KB, ≤2000 lines, ≤512 chars/line, ≤3 `**` per line, ≤2 `*` per segment, symlinked ignore files skipped); HIGH junction escape on py<3.12 (every dir realpath-checked inside root); HIGH deep-JSON notebook `RecursionError` aborting walk (parse() maps RecursionError/MemoryError/ValueError/TypeError → ParseError; walker catches any parser exception as a reported skip). MEDIUM: all file symlinks skipped (in-root link to `.env` bypassed deny); name-deny exemption limited to general-purpose languages (secrets.sh/.ps1/.sql denied); private-key finding spans body to END marker (or 16 KB) via bounded search (quadratic regex found + fixed); PDF caps 2000 pages / 5 M chars; charset detection on 64 KB sample. LOW: S_ISREG check + `O_NOFOLLOW|O_NONBLOCK` open + fstat; git stdout decoded as UTF-8 (non-ASCII toplevel was mojibake on Windows), `core.fsmonitor=false`, `GIT_OPTIONAL_LOCKS=0`; extra_deny `!` negations rejected; added gitlab/npm/hf/xapp/sendgrid formats, trailing `\b` → `(?![A-Za-z0-9])`. Not done: PDF wall-clock timeout (needs worker process — revisit with P3a process pool), JWT / `password=` heuristics (too noisy).
+- Security review #2 (verification): items 2–12 verified; HIGH ReDoS bypass reopened (`"**/" + "*a*/"*8 + "**"` passed per-segment caps, 80 s/match). Fixed: also ≤6 `*` per line and ≤4 wildcard-bearing segments per line (exhaustive probe of all patterns within caps: worst ~4 ms on 40-deep paths). Remaining open, all ≤ MEDIUM: PDF wall-clock timeout; git repo-local config not neutralised beyond fsmonitor (LOW); extra_deny lowercasing alters `[A-Z]` classes (LOW); tokens > 255 chars only partly spanned (LOW).
+- Security review #3 (focused, interrupted by pause): found `*a*/*a*/*a*/` (L^3 on 255-char names). Fixed in `c1646f8`: ≤1 multi-star segment per line + per-ignore-file 2 s cumulative match budget (`BudgetedSpec`; disabling only re-includes repo files, built-in deny list never budgeted). No CRITICAL/HIGH open → tagged per user rule. **Deferred to P12b security pass:** PDF wall-clock timeout, git repo-local config neutralisation, extra_deny `[A-Z]` lowercasing, >255-char token spans.
 
 ### P1 (done, main checkout; P2 ran in parallel worktree session `ken-p2-ingest`)
 - Modules: `models/{profiles.toml,profiles.py,tokens.py,ollama.py,embedder.py,cache.py,fastembed_embedder.py,llm.py}`, `setup/hardware.py`.
