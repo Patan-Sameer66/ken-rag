@@ -1,6 +1,10 @@
-"""Incremental indexing: walk -> diff by content hash -> chunk -> embed (batched) -> replace rows.
+"""Incremental, progressive indexing.
 
-Crash safety per flush: (1) drop the batch's files from files.json and save it, (2) delete their rows,
+Phase 1: walk -> diff by content hash -> chunk -> replace rows (vector = NULL) -> FTS. Keyword search
+works as soon as this finishes. Phase 2: embed rows whose vector is NULL, in batches, through the
+embedding cache. If phase 2 stops (Ollama down, Ctrl-C), the next `ken add` just continues it.
+
+Crash safety per phase-1 flush: (1) drop the batch's files from files.json and save it, (2) delete their rows,
 (3) add new rows, (4) record new entries and save. A crash anywhere leaves those files absent from
 files.json, so the next run re-indexes them; leftover rows are found because the row count no longer
 matches files.json and swept as orphans.
@@ -8,6 +12,7 @@ matches files.json and swept as orphans.
 
 from __future__ import annotations
 
+import dataclasses
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -16,15 +21,18 @@ from pathlib import Path
 from ken.chunk.assemble import chunk_file
 from ken.chunk.types import Chunk, ChunkedFile
 from ken.config import Settings
+from ken.errors import KenError
 from ken.ingest.git import repo_info
 from ken.ingest.types import SourceFile
 from ken.ingest.walker import walk
 from ken.log import get_logger
 from ken.models.embedder import Embedder
-from ken.store.db import Index, write_lock
+from ken.store.db import Index, remove_stale_index_dirs, write_lock
 from ken.store.meta import FileEntry, read_meta
 
-FLUSH_CHUNKS = 256  # chunks embedded + written per batch (spans files)
+FLUSH_CHUNKS = 512  # chunks written per phase-1 batch (spans files)
+EMBED_BATCH = 256  # pending rows embedded per phase-2 step
+EmbedProgressFn = Callable[[int, int], None]  # (embedded so far, total pending)
 TRANSIENT_SKIPS = ("unreadable",)  # skip reasons that must not delete an indexed file
 ProgressFn = Callable[[str, str], None]  # (rel_path, status: added | modified | unchanged | deleted | skipped)
 
@@ -42,6 +50,9 @@ class AddReport:
     warnings: tuple[str, ...]
     fallback_files: tuple[str, ...]
     seconds: float
+    embedded: int = 0
+    pending: int = 0  # rows still without a vector (keyword search only for those)
+    embedding_error: str | None = None
 
 
 @dataclass
@@ -59,14 +70,16 @@ def add_folder(
     embedder: Embedder,
     *,
     progress: ProgressFn | None = None,
+    embed_progress: EmbedProgressFn | None = None,
     before_index: Callable[[Index], None] | None = None,
 ) -> tuple[Index, AddReport]:
     """`ken add`: lock, open or create the index, index incrementally. One writer at a time."""
     with write_lock(root):
         index = open_or_create(root, settings, embedder)
+        remove_stale_index_dirs(root, index.meta.active_index)
         if before_index is not None:
             before_index(index)
-        return index, index_folder(index, settings, embedder, progress=progress)
+        return index, index_folder(index, settings, embedder, progress=progress, embed_progress=embed_progress)
 
 
 def open_or_create(root: Path, settings: Settings, embedder: Embedder) -> Index:
@@ -77,13 +90,46 @@ def open_or_create(root: Path, settings: Settings, embedder: Embedder) -> Index:
 
 
 def index_folder(
-    index: Index, settings: Settings, embedder: Embedder, *, progress: ProgressFn | None = None
+    index: Index,
+    settings: Settings,
+    embedder: Embedder,
+    *,
+    progress: ProgressFn | None = None,
+    embed_progress: EmbedProgressFn | None = None,
 ) -> AddReport:
     """Index incrementally. The caller must hold `write_lock(index.root)` (see `add_folder`)."""
     started = time.perf_counter()
     run = _Run(index, settings, embedder, progress or (lambda rel, status: None))
     run.run()
-    return run.finish(time.perf_counter() - started)
+    embedded, error = 0, None
+    try:
+        embedded = embed_pending(index, embedder, embed_progress)
+    except KenError as exc:  # rows + FTS are already usable; report and let the next run continue
+        error = str(exc)
+    pending = index.count("vector IS NULL")
+    index.refresh()
+    index.update_meta(embedding_complete=pending == 0)
+    return dataclasses.replace(
+        run.finish(time.perf_counter() - started), embedded=embedded, pending=pending, embedding_error=error
+    )
+
+
+def embed_pending(index: Index, embedder: Embedder, progress: EmbedProgressFn | None = None) -> int:
+    """Phase 2: give every NULL-vector row a vector. Returns how many rows were embedded."""
+    total = index.count("vector IS NULL")
+    done = 0
+    attempted: set[str] = set()
+    while True:
+        ids, texts = index.pending(EMBED_BATCH)
+        if not ids:
+            return done
+        if attempted.issuperset(ids):
+            raise KenError("Embedding did not persist; the index may be read-only.", "Run `ken reindex`.")
+        attempted.update(ids)
+        index.set_vectors(ids, embedder.embed_documents(texts))
+        done += len(ids)
+        if progress is not None:
+            progress(done, total)
 
 
 class _Run:
@@ -119,8 +165,10 @@ class _Run:
                 self._flush()
         self._flush()
         self._remove(sorted((set(self.entries) | orphans) - seen - self.kept))
-        self.index.refresh()
-        self.index.update_meta(indexed_at=time.time(), git_commit=repo_info(self.index.root).head)
+        self.index.refresh()  # FTS covers the new rows before any embedding happens
+        self.index.update_meta(
+            indexed_at=time.time(), git_commit=repo_info(self.index.root).head, embedding_complete=False
+        )
 
     def finish(self, seconds: float) -> AddReport:
         changed = [self.entries[r] for r in (*self.added, *self.modified) if r in self.entries]
@@ -148,13 +196,12 @@ class _Run:
         if not self.batch.files:
             return
         chunks: list[Chunk] = [c for _, chunked in self.batch.files for c in chunked.chunks]
-        vectors = self.embedder.embed_documents([c.embed_text for c in chunks]) if chunks else []
         paths = [source.rel_path for source, _ in self.batch.files]
         for rel in paths:  # checkpoint-before: a crash below leaves these files "unknown" -> re-indexed
             self.entries.pop(rel, None)
         self.index.save_files(self.entries)
         self.index.delete_files(paths)
-        self.index.add_chunks(chunks, vectors)
+        self.index.add_chunks(chunks, [None] * len(chunks))  # vectors arrive in phase 2
         now = time.time()
         for source, chunked in self.batch.files:
             self.entries[source.rel_path] = _entry(source, chunked, now)

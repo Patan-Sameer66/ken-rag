@@ -1,4 +1,8 @@
-"""`.ken/meta.json` (index identity) and `.ken/files.json` (per-file tracking), written atomically."""
+"""`.ken/meta.json` (index identity + active index dir) and `<index dir>/files.json` (per-file tracking).
+
+files.json lives inside the index dir it describes, so switching `meta.active_index` (reindex) is one
+atomic write and old/new tracking can never mix.
+"""
 
 from __future__ import annotations
 
@@ -78,9 +82,9 @@ def write_meta(root: Path, meta: Meta) -> None:
     write_json_atomic(meta_path(root), dataclasses.asdict(meta))
 
 
-def read_files(root: Path) -> dict[str, FileEntry]:
+def read_files(index_dir: Path) -> dict[str, FileEntry]:
     try:
-        raw = _read_json(ken_dir(root) / FILES_NAME) or {}
+        raw = _read_json(index_dir / FILES_NAME) or {}
     except SchemaMismatch as exc:  # recoverable: all rows become orphans and every file is re-indexed
         _log.warning("%s; rebuilding file tracking", exc)
         raw = {}
@@ -95,9 +99,9 @@ def read_files(root: Path) -> dict[str, FileEntry]:
     return entries
 
 
-def write_files(root: Path, entries: Mapping[str, FileEntry]) -> None:
+def write_files(index_dir: Path, entries: Mapping[str, FileEntry]) -> None:
     payload = {"version": 1, "files": {k: dataclasses.asdict(v) for k, v in sorted(entries.items())}}
-    write_json_atomic(ken_dir(root) / FILES_NAME, payload)
+    write_json_atomic(index_dir / FILES_NAME, payload)
 
 
 def write_json_atomic(path: Path, data: Any) -> None:

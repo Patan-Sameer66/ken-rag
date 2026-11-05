@@ -108,8 +108,10 @@ def test_crash_mid_run_then_rerun_recovers(repo: Path, settings, embedder, monke
     with pytest.raises(RuntimeError):
         index_folder(index, settings, embedder)
     monkeypatch.setattr(embedder, "embed_documents", original)
+    assert index.count() > 0 and index.count("vector IS NULL") == index.count()  # phase 1 survived
     index, report = build(repo, settings, embedder)
-    assert len(report.added) == 3
+    assert report.unchanged == 3 and report.embedded == index.count() and report.pending == 0
+    assert index.meta.embedding_complete
     assert_consistent(index)
 
 
@@ -212,7 +214,7 @@ def test_crash_between_delete_and_save_then_revert_converges(repo: Path, setting
 
 def test_corrupt_files_json_recovers(repo: Path, settings, embedder) -> None:
     build(repo, settings, embedder)
-    (repo / ".ken" / "files.json").write_text("{not json", encoding="utf-8")
+    (repo / ".ken" / "index" / "files.json").write_text("{not json", encoding="utf-8")
     index, report = build(repo, settings, embedder)
     assert len(report.added) == 3
     assert_consistent(index)
@@ -254,3 +256,37 @@ def test_readers_never_create_tables(repo: Path, settings, embedder) -> None:
     with pytest.raises(SchemaMismatch):
         Index.open(repo, settings).count()
     assert not (repo / ".ken" / "index" / "chunks.lance").exists()  # connect may make the dir, never a table
+
+
+# -- P4b progressive embedding ------------------------------------------------------------------
+
+
+def test_ollama_down_keeps_keyword_index_and_resumes(repo: Path, settings, embedder, monkeypatch) -> None:
+    from ken.errors import OllamaNotRunning
+
+    original = embedder.embed_documents
+
+    def down(texts):
+        raise OllamaNotRunning("Cannot reach Ollama.")
+
+    monkeypatch.setattr(embedder, "embed_documents", down)
+    index, report = build(repo, settings, embedder)
+    assert report.embedding_error and report.pending == index.count() > 0
+    assert not index.meta.embedding_complete
+    hits = index.table.search("verifytoken", query_type="fts").select(["rel_path"]).limit(5).to_list()
+    assert hits, "keyword search must work before any vector exists"
+    monkeypatch.setattr(embedder, "embed_documents", original)
+    index, report = build(repo, settings, embedder)
+    assert report.pending == 0 and report.embedded > 0 and index.meta.embedding_complete
+    assert_consistent(index)
+
+
+def test_embedding_runs_in_batches(repo: Path, settings, embedder, monkeypatch) -> None:
+    import ken.store.indexer as indexer
+
+    monkeypatch.setattr(indexer, "EMBED_BATCH", 2)
+    seen: list[tuple[int, int]] = []
+    with store_db.write_lock(repo):
+        index = open_or_create(repo, settings, embedder)
+        report = index_folder(index, settings, embedder, embed_progress=lambda d, t: seen.append((d, t)))
+    assert report.pending == 0 and len(seen) >= 2 and seen[-1][0] == seen[-1][1] == index.count()
