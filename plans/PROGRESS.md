@@ -12,7 +12,7 @@
 - **Blockers / notes:** Ollama installed but not running (`ollama serve`). `uv` network calls need `UV_SYSTEM_CERTS=1`. No `gh` CLI (local git only). Docker image `docker/Dockerfile.clean` written but not built yet (built in P12a).
 
 ## Waiting on user (HUMAN-GATE)
-- P7: in a real indexed repo run `claude mcp add ken -- ken mcp`, ask Claude Code 5 conceptual questions (e.g. 'where is X handled'), record here how many times it chose `ken_search` (target >= 4/5; else iterate `src/ken/mcp/descriptions.py`). Needs an embedder pulled (`ollama pull nomic-embed-text`) + `ken add .`, otherwise ken_search runs keyword-only. Then tag `phase-7-done`.
+- P7 (deferred, do after the build): in a real indexed repo run `claude mcp add ken -- ken mcp`, ask Claude Code 5 conceptual questions (e.g. 'where is X handled'), record here how many times it chose `ken_search` (target >= 4/5; else iterate `src/ken/mcp/descriptions.py`). Needs an embedder pulled (`ollama pull nomic-embed-text`) + `ken add .`, otherwise ken_search runs keyword-only. (Tagged early on user instruction; iterate descriptions if < 4/5.)
 - P6b: verify `eval/datasets/ken-self.yaml` expectations; pull embedders; run the full eval (commands in P6b notes). Build continues meanwhile (user: complete build first, runtime testing later).
 
 ## Phases
@@ -28,7 +28,7 @@
 | P5 | Hybrid search + `ken search` | P4b | done | phase-5-done |
 | P6a | Eval harness | P5 | done | phase-6a-done |
 | P6b | Dataset + run + DECISION (gate, HUMAN) | P6a | waiting on user (deferred) | |
-| P7 | `ken mcp` (HUMAN check at end) | P6b | built, waiting on user (HUMAN-GATE) | |
+| P7 | `ken mcp` (HUMAN check at end) | P6b | done (HUMAN-GATE deferred to post-build checks) | phase-7-done |
 | P8 | Context builder + reranker | P6b | done (rerank decision deferred to P6b run) | phase-8-done |
 | P9 | `ken ask` | P8 | done (manual model check pending) | phase-9-done |
 | P10 | `ken setup` + `ken model` | P6b | done | phase-10-done |
@@ -94,7 +94,7 @@
 - Eval: `ken eval --rerank on,off` (hybrid only). **P8.4 decision (default-on only if R@5 +2 pts and p50 < 500 ms) deferred to the P6b run** (needs embedder + `ken model pull --onnx BAAI/bge-reranker-base`, which P10 adds). `rerank` stays off.
 - RAG review (ecc:rag-pipeline-reviewer) -> 0 CRITICAL, 2 HIGH, 6 MEDIUM, all fixed except one: rerank scores no longer mix scales with the RRF tail (head = 1 + sigmoid(logit)), `SearchResponse.reranked` flag + eval refuses to report a rerank row that did not rerank; PDF results expand too; chunk text split capped at its line count; outline window always includes the hit; merged "a, b, c" symbols split in outline/repo map; failed reranker load cached; truncated blocks cite the lines actually sent; repo map sorted (dir, name). **Deferred (P13 perf):** repo map scans all rows per call (cache by meta stamp / persist per-file symbols). LOW open: <=3-line or single huge-line chunks are dropped rather than char-cut; contained duplicates skipped even when the container got truncated.
 
-### P7 (built; HUMAN-GATE open)
+### P7 (done; HUMAN-GATE deferred)
 - **mcp 2.3.0: FastMCP renamed `MCPServer` (`mcp.server.mcpserver`)**; `ToolError` -> `is_error` result; sync tools run in worker threads (service serializes with a lock). SDK stdio transport already diverts fd 1 to stderr while serving.
 - Modules: `mcp/service.py` (SDK-free tool logic, `KenService`), `mcp/server.py` (`build_server`, `serve`), `mcp/freshness.py` (mtime scan via new `ingest.walker.scan`; <= `auto_refresh_max_files` stale -> `index_folder` under `write_lock(timeout 0)`; locked -> serve + "index updating"), `mcp/guard.py` (serve-time re-check of ignore/deny rules + secret scan on snippets; withheld count noted), `mcp/render.py`, `mcp/descriptions.py` (agent-facing wording).
 - Index opened lazily and re-resolved every call (server started before `ken add .` recovers); `reopen_if_switched()` before every call. Embedder mismatch -> keyword-only + `ken reindex` note, no auto-refresh (would write wrong vector space). Stale scan throttled to 1 per 2 s.
@@ -167,6 +167,7 @@
 - 2026-11-05 (P4b): tree-sitter pinned to 0.25.2 (0.26.0 node-lifetime crash).
 
 ## Change log (plan mutations)
+- 2026-11-05: user: "all checking can be done after the project" -> P7 tagged `phase-7-done` with its HUMAN-GATE deferred (like P6b); all manual/model checks (P6b eval, P7 Claude Code tool choice, P9/P11 real-model runs, Docker runs) move to a post-build verification pass.
 - 2026-11-05 (P9): INTERFACES — `SearchResult.page_end`; `answer/context.FileView` public (used by agent tools).
 - 2026-11-05 (P8): INTERFACES — `search(..., reranker=)`, `SearchResponse.reranked`, new Answer context section; P8.4 rerank decision deferred with P6b.
 - 2026-11-05: P6b (HUMAN-GATE) deferred; P7/P8/P10 start on provisional defaults (nomic-embed-text) per user instruction "focus on building a complete one first". Defaults revisited when P6b runs.
