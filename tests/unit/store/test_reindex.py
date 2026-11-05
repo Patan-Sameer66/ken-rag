@@ -39,7 +39,7 @@ def test_reindex_switches_embedder_atomically(repo: Path) -> None:
     add_folder(repo, settings, fake(settings))
     switched = dataclasses.replace(settings, embed=dataclasses.replace(settings.embed, model="qwen3-embedding:0.6b"))
     _, report, left = reindex_folder(repo, switched, fake(switched, dim=12))
-    assert left == [] and len(index_dirs(repo)) == 1 and index_dirs(repo)[0].startswith("index-")
+    assert left == ["index"]  # old dir retained for readers until VERSION_RETENTION passes
     reopened = Index.open(repo, switched)  # embedder check passes against the new meta
     assert reopened.meta.dim == 12 and reopened.meta.embedder == "qwen3-embedding:0.6b"
     assert reopened.count() > 0 and reopened.count("vector IS NULL") == 0
@@ -83,14 +83,6 @@ def test_reindex_recovers_from_schema_mismatch(repo: Path) -> None:
     assert Index.open(repo, settings).meta.schema_version == index.meta.schema_version
 
 
-def test_stale_dirs_swept_on_next_add(repo: Path) -> None:
-    settings = load_settings(env={})
-    add_folder(repo, settings, fake(settings))
-    (ken_dir(repo) / "index-crashed-1").mkdir()
-    add_folder(repo, settings, fake(settings))
-    assert index_dirs(repo) == ["index"]
-
-
 def test_reindex_cli(repo: Path, monkeypatch) -> None:
     monkeypatch.chdir(repo)
     monkeypatch.setattr("ken.cli.commands.add.create_embedder", lambda s: fake(s))
@@ -100,14 +92,37 @@ def test_reindex_cli(repo: Path, monkeypatch) -> None:
     assert result.exit_code == 0 and "Rebuilding" in result.output and "2 new" in result.output
 
 
-def test_reindex_while_reader_holds_old_table(repo: Path) -> None:
+@pytest.mark.filterwarnings(r"ignore:optimize\(cleanup_older_than=0\):UserWarning")  # test-only retention
+def test_reindex_while_reader_holds_old_table(repo: Path, monkeypatch) -> None:
+    from datetime import timedelta
+
+    from ken.store import db as store_db
+
     settings = load_settings(env={})
     add_folder(repo, settings, fake(settings))
     reader = Index.open(repo, settings)
-    before = reader.count()  # table files are open now (locked on Windows)
+    before = reader.count()
     _, _, left = reindex_folder(repo, settings, fake(settings))
-    assert before > 0 and Index.open(repo, settings).count() == before
-    assert reader.count() == before  # the old reader keeps working on its snapshot
-    del reader
-    add_folder(repo, settings, fake(settings))  # old dir (if it was locked) is swept now
-    assert len(index_dirs(repo)) == 1, left
+    assert left == ["index"]  # retained: a reader may still be on it
+    assert reader.count() == before  # the old reader keeps working on the old dir
+    assert reader.reopen_if_switched() and reader.meta.active_index != "index"
+    assert reader.count() == before  # and follows the switch
+    monkeypatch.setattr(store_db, "VERSION_RETENTION", timedelta(0))
+    add_folder(repo, settings, fake(settings))
+    assert len(index_dirs(repo)) == 1
+
+
+@pytest.mark.filterwarnings(r"ignore:optimize\(cleanup_older_than=0\):UserWarning")  # test-only retention
+def test_crashed_partial_dir_swept_after_retention(repo: Path, monkeypatch) -> None:
+    from datetime import timedelta
+
+    from ken.store import db as store_db
+
+    settings = load_settings(env={})
+    add_folder(repo, settings, fake(settings))
+    (ken_dir(repo) / "index-crashed-1").mkdir()
+    add_folder(repo, settings, fake(settings))
+    assert "index-crashed-1" in index_dirs(repo)  # too fresh to delete
+    monkeypatch.setattr(store_db, "VERSION_RETENTION", timedelta(0))
+    add_folder(repo, settings, fake(settings))
+    assert index_dirs(repo) == ["index"]

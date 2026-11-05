@@ -125,6 +125,17 @@ class Index:
         self.persist_meta = True
         write_meta(self.root, self.meta)
 
+    def reopen_if_switched(self) -> bool:
+        """Long-lived readers call this before queries: follow a reindex switch to the new dir."""
+        current = read_meta(self.root)
+        if current is None:
+            raise NoIndex(f"The ken index at {self.root} was removed.")
+        if current.active_index == self.meta.active_index:
+            self.meta = current
+            return False
+        self.__init__(self.root, current)  # type: ignore[misc]
+        return True
+
     @contextmanager
     def write_lock(self, timeout_s: float = DEFAULT_LOCK_TIMEOUT_S) -> Iterator[None]:
         with write_lock(self.root, timeout_s):
@@ -195,16 +206,31 @@ class Index:
 
 
 def remove_stale_index_dirs(root: Path, active: str) -> list[str]:
-    """Best-effort removal of index dirs left by reindex or crashed creates. Locked files are retried later."""
+    """Best-effort removal of inactive index dirs (old reindex targets, crashed creates).
+
+    A dir is kept until it has been untouched for VERSION_RETENTION, so a reader that opened it before a
+    reindex switch (e.g. `ken mcp`) keeps working until it notices the switch and reopens.
+    """
     left: list[str] = []
+    cutoff = time.time() - VERSION_RETENTION.total_seconds()
     for candidate in ken_dir(root).glob("index*"):
         if candidate.name == active or not candidate.is_dir():
+            continue
+        if _last_modified(candidate) > cutoff:
+            left.append(candidate.name)
             continue
         try:
             shutil.rmtree(candidate)
         except OSError:  # e.g. a running `ken mcp` still has the old table open on Windows
             left.append(candidate.name)
     return left
+
+
+def _last_modified(directory: Path) -> float:
+    try:
+        return max((p.stat().st_mtime for p in directory.rglob("*")), default=directory.stat().st_mtime)
+    except OSError:
+        return time.time()
 
 
 def expected_profile_hash(settings: Settings, backend: str | None = None) -> str:
