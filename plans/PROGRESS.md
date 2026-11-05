@@ -5,8 +5,8 @@
 
 ## Current
 - **Phase:** P0-P6a, P8, P10 done; P6b deferred (HUMAN-GATE); P7 built, waiting on its HUMAN-GATE. Next: **P9 `ken ask`**, then P11.
-- **Last finished task:** P10 + review fixes (523 tests).
-- **Next task:** P9.1 `ken ask` one-shot (see plan; strongest tier). P7 tag after user's HUMAN-GATE.
+- **Last finished task:** P9 `ken ask` implemented (541 tests).
+- **Next task:** P9 review, then P11 `ken chat` TUI. P7 tag after user's HUMAN-GATE.
   - User priority: build the complete v1 first; real runtime testing later.
   - Embedder model not pulled yet (`ollama pull nomic-embed-text`) - user will do it or ask before P4.
 - **Blockers / notes:** Ollama installed but not running (`ollama serve`). `uv` network calls need `UV_SYSTEM_CERTS=1`. No `gh` CLI (local git only). Docker image `docker/Dockerfile.clean` written but not built yet (built in P12a).
@@ -30,7 +30,7 @@
 | P6b | Dataset + run + DECISION (gate, HUMAN) | P6a | waiting on user (deferred) | |
 | P7 | `ken mcp` (HUMAN check at end) | P6b | built, waiting on user (HUMAN-GATE) | |
 | P8 | Context builder + reranker | P6b | done (rerank decision deferred to P6b run) | phase-8-done |
-| P9 | `ken ask` | P8 | todo | |
+| P9 | `ken ask` | P8 | in progress (review) | |
 | P10 | `ken setup` + `ken model` | P6b | done | phase-10-done |
 | P11 | `ken chat` TUI | P9 | todo | |
 | P12a | Docker scenarios + network-block | P7, P10, P11 | todo | |
@@ -62,6 +62,13 @@
 - Security review #1 (security-reviewer agent) → 3 HIGH, 5 MEDIUM, 4 LOW. Fixed: HIGH ReDoS via repo `.gitignore` (pathspec backtracking; new `ingest/ignore_file.py`: ≤64 KB, ≤2000 lines, ≤512 chars/line, ≤3 `**` per line, ≤2 `*` per segment, symlinked ignore files skipped); HIGH junction escape on py<3.12 (every dir realpath-checked inside root); HIGH deep-JSON notebook `RecursionError` aborting walk (parse() maps RecursionError/MemoryError/ValueError/TypeError → ParseError; walker catches any parser exception as a reported skip). MEDIUM: all file symlinks skipped (in-root link to `.env` bypassed deny); name-deny exemption limited to general-purpose languages (secrets.sh/.ps1/.sql denied); private-key finding spans body to END marker (or 16 KB) via bounded search (quadratic regex found + fixed); PDF caps 2000 pages / 5 M chars; charset detection on 64 KB sample. LOW: S_ISREG check + `O_NOFOLLOW|O_NONBLOCK` open + fstat; git stdout decoded as UTF-8 (non-ASCII toplevel was mojibake on Windows), `core.fsmonitor=false`, `GIT_OPTIONAL_LOCKS=0`; extra_deny `!` negations rejected; added gitlab/npm/hf/xapp/sendgrid formats, trailing `\b` → `(?![A-Za-z0-9])`. Not done: PDF wall-clock timeout (needs worker process — revisit with P3a process pool), JWT / `password=` heuristics (too noisy).
 - Security review #2 (verification): items 2–12 verified; HIGH ReDoS bypass reopened (`"**/" + "*a*/"*8 + "**"` passed per-segment caps, 80 s/match). Fixed: also ≤6 `*` per line and ≤4 wildcard-bearing segments per line (exhaustive probe of all patterns within caps: worst ~4 ms on 40-deep paths). Remaining open, all ≤ MEDIUM: PDF wall-clock timeout; git repo-local config not neutralised beyond fsmonitor (LOW); extra_deny lowercasing alters `[A-Z]` classes (LOW); tokens > 255 chars only partly spanned (LOW).
 - Security review #3 (focused, interrupted by pause): found `*a*/*a*/*a*/` (L^3 on 255-char names). Fixed in `c1646f8`: ≤1 multi-star segment per line + per-ignore-file 2 s cumulative match budget (`BudgetedSpec`; disabling only re-includes repo files, built-in deny list never budgeted). No CRITICAL/HIGH open → tagged per user rule. **Deferred to P12b security pass:** PDF wall-clock timeout, git repo-local config neutralisation, extra_deny `[A-Z]` lowercasing, >255-char token spans.
+
+### P9 (in progress)
+- `answer/prompt.py` (grounded + agent system prompts, `plan_budget`: answer reserve, system+question, repo map 15% on first question, rest context), `answer/oneshot.py` (`prepare` -> search k=8 -> `build_context` -> messages; `stream_answer`), `answer/agent.py` (`run_agent`, MAX_STEPS=6, <=3 calls/turn, cap -> `final_messages` + FINAL_NUDGE streamed without tools), `answer/tools.py` (`ToolBox`: search, find_symbol, read_lines, grep), `answer/citations.py` (`Source`, `check` -> invalid `[n]`, unverified backticked identifiers, uncited), `cli/commands/ask.py` (Rich Live markdown, first-token latency, sources list, warnings).
+- **Tool confinement by construction:** read_lines/grep serve the INDEXED text only (`FileView` over LanceDB rows), never disk: `..`, absolute, drive paths rejected; path must be in files.json AND pass the serve-time `ServeGuard`; secret scan on read output. grep = literal case-insensitive LIKE over chunk text (no regex -> no ReDoS; no ripgrep needed).
+- `SearchResult.page_end` added -> pdf citations `doc.pdf p.12–13`; notebooks `nb.ipynb cell 4 (lines a-b)`.
+- Model without tools (`/api/show` capabilities) -> one-shot automatically.
+- **Manual check pending (needs Ollama + models):** `ken ask` on this repo with qwen2.5:3b and an 8B model; record answer quality/latency here.
 
 ### P10 (done)
 - `setup/wizard.py`: `Wizard(settings, WizardDeps, console, config_path).run() -> SetupReport`; every side effect injected (confirm, Ollama client, which, run, start_ollama, hardware, clients, sleep). Each step wrapped: KenError/any Exception -> listed problem, never raises. Ollama: running / installed-not-running (offer detached `ollama serve`, poll 15 s) / missing (OS install hint). Pulls tier LLM + Ollama embedder only on yes. Writes `[llm].model` (resolved tier) to the global config, which marks setup as done.
@@ -151,6 +158,7 @@
 - 2026-11-05 (P4b): tree-sitter pinned to 0.25.2 (0.26.0 node-lifetime crash).
 
 ## Change log (plan mutations)
+- 2026-11-05 (P9): INTERFACES — `SearchResult.page_end`; `answer/context.FileView` public (used by agent tools).
 - 2026-11-05 (P8): INTERFACES — `search(..., reranker=)`, `SearchResponse.reranked`, new Answer context section; P8.4 rerank decision deferred with P6b.
 - 2026-11-05: P6b (HUMAN-GATE) deferred; P7/P8/P10 start on provisional defaults (nomic-embed-text) per user instruction "focus on building a complete one first". Defaults revisited when P6b runs.
 - 2026-11-05 (P4a): INTERFACES Store section rewritten to the real API (`add_folder`, module `write_lock`).

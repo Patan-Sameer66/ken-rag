@@ -26,7 +26,7 @@ PARTIAL_SYMBOL_BOOST = 0.5
 PATH_FILTER_OVERSAMPLE = 4
 DEDUPE_OVERLAP = 0.5
 RESULT_COLUMNS = [
-    "chunk_id", "rel_path", "language", "text", "line_start", "line_end", "page_start", "cell",
+    "chunk_id", "rel_path", "language", "text", "line_start", "line_end", "page_start", "page_end", "cell",
     "symbol_name", "symbol_type", "parent_symbol", "symbols",
 ]  # fmt: skip
 
@@ -226,6 +226,7 @@ def _result(cand: _Candidate, explain: bool, max_lines: int, max_chars: int) -> 
         line_start=row["line_start"],
         line_end=row["line_end"],
         page=row.get("page_start"),
+        page_end=row.get("page_end"),
         cell=row.get("cell"),
         symbol_name=row.get("symbol_name"),
         symbol_type=row.get("symbol_type"),

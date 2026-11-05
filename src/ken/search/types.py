@@ -36,11 +36,14 @@ class SearchResult:
     snippet: str
     truncated: bool = False
     explain: Explain | None = None
+    page_end: int | None = None  # pdf: last page of the chunk
 
     @property
     def location(self) -> str:
         """`path:12-40`, `doc.pdf p.3`, `nb.ipynb cell 4` — what a user or agent opens."""
         if self.page is not None:
+            if self.page_end is not None and self.page_end != self.page:
+                return f"{self.rel_path} p.{self.page}–{self.page_end}"
             return f"{self.rel_path} p.{self.page}"
         if self.cell is not None:
             return f"{self.rel_path} cell {self.cell} (lines {self.line_start}-{self.line_end})"

@@ -149,22 +149,22 @@ def _unique(pieces: Sequence[ContextPiece]) -> list[ContextPiece]:
 
 
 def build_context(index: Index, results: Sequence[SearchResult], budget: int) -> ContextPack:
-    files: dict[str, _FileView] = {}
+    files: dict[str, FileView] = {}
     pieces = []
     for result in results:
         if result.rel_path not in files:
-            files[result.rel_path] = _FileView.load(index, result.rel_path)
+            files[result.rel_path] = FileView.load(index, result.rel_path)
         pieces.append(files[result.rel_path].piece(result))
     return pack(pieces, budget)
 
 
 @dataclass(frozen=True)
-class _FileView:
+class FileView:
     lines: dict[int, str]  # 1-based line -> text, from the indexed chunks (never re-read from disk)
     symbols: tuple[tuple[str, int, int], ...]
 
     @classmethod
-    def load(cls, index: Index, rel_path: str) -> _FileView:
+    def load(cls, index: Index, rel_path: str) -> FileView:
         rows: list[dict[str, Any]] = (
             index.table.search()
             .where(f"rel_path = {sql_string(rel_path)}")

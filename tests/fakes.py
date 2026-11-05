@@ -57,6 +57,9 @@ class FakeLLM:
     def info(self) -> ModelInfo:
         return self.model_info
 
+    def num_ctx(self) -> int:
+        return self.model_info.context_length
+
     def stream(self, messages: Sequence[object], options: object = None) -> Iterator[str]:
         self.received.append(messages)
         tokens = self.token_scripts.pop(0) if self.token_scripts else []

@@ -74,6 +74,7 @@ def _to_result(
         line_start=start,
         line_end=end,
         page=row.get("page_start"),
+        page_end=row.get("page_end"),
         cell=row.get("cell"),
         symbol_name=leaf,
         symbol_type=row.get("symbol_type") if own else ("method" if parent else "function"),

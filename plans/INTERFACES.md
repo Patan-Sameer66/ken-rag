@@ -123,7 +123,7 @@ class Explain: vector_rank: int | None; fts_rank: int | None; fused: float; boos
 @dataclass(frozen=True)
 class SearchResult:
     rel_path; line_start; line_end; page; cell; symbol_name; symbol_type; parent_symbol; language
-    score: float; snippet: str; truncated: bool; explain: Explain | None
+    score: float; snippet: str; truncated: bool; explain: Explain | None; page_end: int | None
     location -> "path:12-40" | "doc.pdf p.3" | "nb.ipynb cell 4 (lines a-b)";  symbol -> "Parent.name"
 @dataclass(frozen=True)
 class SearchResponse: query; results: tuple[SearchResult, ...]; degraded: bool; stale_files: int; notes: tuple[str, ...]; reranked: bool
@@ -152,3 +152,14 @@ def build_context(index, results: Sequence[SearchResult], budget) -> ContextPack
 def build_repo_map(index, budget) -> str              # tree + top-level symbols, degrades to fit
 ```
 Blocks are numbered `### [n] location · symbol` — P9 citations refer to these numbers.
+
+## Ask (P9)  — `ken.answer.{prompt,oneshot,agent,tools,citations}`
+```python
+def prepare(index, embedder, llm, settings, question, *, with_map=True) -> Prepared   # messages, sources, notes, num_ctx
+def stream_answer(llm, prepared, settings) -> Iterator[str]
+def run_agent(index, embedder, llm, settings, question, *, with_map=True, on_step=None) -> AgentOutcome
+    # AgentOutcome: answer | None, final_messages | None (stream these), sources, steps, capped, num_ctx
+@dataclass(frozen=True) class Source: number; location; symbol; body
+def check(answer, sources) -> CitationReport        # cited, invalid, unverified, uncited
+```
+P11 `ken chat` reuses these (repo map only on the first question: `with_map=False` afterwards).
