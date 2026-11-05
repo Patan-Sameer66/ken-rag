@@ -60,6 +60,7 @@ class SearchResponse:
     degraded: bool = False  # True when the vector side was unavailable (keyword-only results)
     stale_files: int = 0
     notes: tuple[str, ...] = field(default_factory=tuple)
+    reranked: bool = False  # True only when a cross-encoder actually reordered the results
 
     def to_json(self) -> dict[str, Any]:
         data = asdict(self)

@@ -107,12 +107,26 @@ def _fit(number: int, piece: ContextPiece, accepted: list[ContextBlock], budget:
 
 
 def _block(number: int, piece: ContextPiece, body: str, *, truncated: bool, outline: bool) -> ContextBlock:
-    parts = [f"### [{number}] {piece.location}" + (f" · {piece.symbol}" if piece.symbol else "")]
+    location = _location(piece, body, truncated)
+    parts = [f"### [{number}] {location}" + (f" · {piece.symbol}" if piece.symbol else "")]
     if outline:
         parts.append(piece.outline)
     tail = "\n… (truncated)" if truncated else ""
     parts.append(f"```{piece.language or ''}\n{body}{tail}\n```")
     return ContextBlock(piece=piece, body=body, text="\n".join(parts), truncated=truncated, with_outline=outline)
+
+
+def split_merged(symbols: Sequence[tuple[str, int, int]]) -> list[tuple[str, int, int]]:
+    """Merged tiny siblings are stored as "a, b, c" (one span): one entry per name."""
+    return [(name, start, end) for joined, start, end in symbols for name in joined.split(", ") if name]
+
+
+def _location(piece: ContextPiece, body: str, truncated: bool) -> str:
+    """Cite the lines actually sent: a truncated `path:12-40` becomes `path:12-25`."""
+    plain = f"{piece.rel_path}:{piece.line_start}-{piece.line_end}"
+    if not truncated or piece.location != plain:
+        return piece.location
+    return f"{piece.rel_path}:{piece.line_start}-{piece.line_start + body.count(chr(10))}"
 
 
 def _total(blocks: Sequence[ContextBlock]) -> int:
@@ -154,21 +168,22 @@ class _FileView:
         rows: list[dict[str, Any]] = (
             index.table.search()
             .where(f"rel_path = {sql_string(rel_path)}")
-            .select(["text", "line_start", "symbols"])
+            .select(["text", "line_start", "line_end", "symbols"])
             .limit(None)
             .to_list()
         )
         lines: dict[int, str] = {}
         symbols: set[tuple[str, int, int]] = set()
         for row in sorted(rows, key=lambda r: r["line_start"]):
-            for offset, text in enumerate(row["text"].split("\n")):
+            count = row["line_end"] - row["line_start"] + 1  # a trailing "\n" must not invent a line
+            for offset, text in enumerate(row["text"].split("\n")[:count]):
                 lines.setdefault(row["line_start"] + offset, text)
-            symbols.update(decode_symbols(row.get("symbols")))
+            symbols.update(split_merged(decode_symbols(row.get("symbols"))))
         return cls(lines=lines, symbols=tuple(sorted(symbols, key=lambda s: (s[1], s[0]))))
 
     def piece(self, result: SearchResult) -> ContextPiece:
         span = range(result.line_start, result.line_end + 1)
-        known = result.page is None and all(n in self.lines for n in span)
+        known = all(n in self.lines for n in span)  # pdf lines are global too: pages expand as well
         return ContextPiece(
             rel_path=result.rel_path,
             location=result.location,
@@ -192,9 +207,14 @@ class _FileView:
             title = f"Outline of {result.rel_path}:"
         if len(entries) < 2:  # an outline of just the chunk itself adds nothing
             return ""
-        rows = [self._outline_row(s, result) for s in entries[:MAX_OUTLINE_ENTRIES]]
-        if len(entries) > MAX_OUTLINE_ENTRIES:
-            rows.append(f"  … {len(entries) - MAX_OUTLINE_ENTRIES} more")
+        hit = next((i for i, s in enumerate(entries) if s[1] == result.line_start), 0)
+        first = max(0, min(hit - MAX_OUTLINE_ENTRIES // 2, len(entries) - MAX_OUTLINE_ENTRIES))
+        window = entries[first : first + MAX_OUTLINE_ENTRIES]  # always keeps the hit's own entry
+        rows = [self._outline_row(s, result) for s in window]
+        if first:
+            rows.insert(0, f"  … {first} earlier")
+        if first + len(window) < len(entries):
+            rows.append(f"  … {len(entries) - first - len(window)} more")
         return "\n".join([title, *rows])
 
     def _outline_row(self, symbol: tuple[str, int, int], result: SearchResult) -> str:

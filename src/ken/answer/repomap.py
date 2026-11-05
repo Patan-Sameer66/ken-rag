@@ -11,7 +11,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 
-from ken.answer.context import count_tokens
+from ken.answer.context import count_tokens, split_merged
 from ken.chunk.types import decode_symbols
 from ken.ingest.walker import TEST_DIRS
 from ken.store.db import Index
@@ -65,7 +65,7 @@ def render_repo_map(files: list[_File], budget: int) -> str:
 def _render(files: list[_File], symbols_for: Callable[[_File], int], hidden: int) -> str:
     lines = [HEADER]
     current_dir: str | None = None
-    for f in sorted(files, key=lambda f: f.rel_path):
+    for f in sorted(files, key=lambda f: f.rel_path.rpartition("/")[::2]):  # (dir, name): one header per dir
         directory, _, name = f.rel_path.rpartition("/")
         if directory != current_dir:
             lines.append(f"{directory}/" if directory else "./")
@@ -89,8 +89,8 @@ def _load(index: Index) -> list[_File]:
         rows = index.table.search().select(["rel_path", "symbols"]).limit(None).to_list()
         for row in rows:
             names = tops.setdefault(row["rel_path"], {})
-            for qualified, start, _ in decode_symbols(row.get("symbols")):
-                if "." not in qualified and ", " not in qualified:
+            for qualified, start, _ in split_merged(decode_symbols(row.get("symbols"))):
+                if "." not in qualified:
                     names.setdefault(qualified, start)
     return [
         _File(

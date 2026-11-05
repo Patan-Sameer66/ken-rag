@@ -125,7 +125,7 @@ class SearchResult:
     score: float; snippet: str; truncated: bool; explain: Explain | None
     location -> "path:12-40" | "doc.pdf p.3" | "nb.ipynb cell 4 (lines a-b)";  symbol -> "Parent.name"
 @dataclass(frozen=True)
-class SearchResponse: query; results: tuple[SearchResult, ...]; degraded: bool; stale_files: int; notes: tuple[str, ...]
+class SearchResponse: query; results: tuple[SearchResult, ...]; degraded: bool; stale_files: int; notes: tuple[str, ...]; reranked: bool
     def to_json(self) -> dict          # `ken search --json` / MCP structured content
 def search(index, embedder | None, query, k=5, filters=None, explain=False, rerank=None, *,
            config: SearchSettings | None = None, snippet_lines=40, snippet_chars=1500,
@@ -134,7 +134,7 @@ def find_symbol(index, name, symbol_type=None, *, limit=20, snippet_lines=40, sn
 ```
 Vector side: cosine over rows with vectors; FTS side on `fts_terms(query)` (sanitized `search_text`). Weighted RRF (identifier queries 0.4/0.6, natural 0.65/0.35), exact-symbol boost from the `symbols` column, path glob post-filter, overlap dedupe. Embedder down -> `degraded=True`, keyword results. `find_symbol` returns the matched definition's own lines (method inside a whole-class chunk).
 
-`rerank` (default `config.rerank`) reorders the top `RERANK_TOP`=30 deduped candidates with a cross-encoder (`ken.search.rerank`: `Reranker.score(query, docs) -> list[float]`, `FastembedReranker`, `get_reranker(model)`, `download_reranker`). Failure -> fused order + note.
+`rerank` (default `config.rerank`) reorders the top `RERANK_TOP`=30 deduped candidates with a cross-encoder (`ken.search.rerank`: `Reranker.score(query, docs) -> list[float]`, `FastembedReranker`, `get_reranker(model)`, `download_reranker`). Failure -> fused order + note, `reranked=False`. Reranked head scores = 1 + sigmoid(logit) (always above RRF tail scores < 1).
 
 ## Answer context (P8)  — `ken.answer.{context,repomap}`
 ```python

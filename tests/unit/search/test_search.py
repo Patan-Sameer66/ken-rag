@@ -126,7 +126,7 @@ def test_snippets_are_budgeted(setup) -> None:
 def test_json_shape(setup) -> None:
     index, embedder, _ = setup
     data = search(index, embedder, "getUserToken", k=2).to_json()
-    assert set(data) == {"query", "results", "degraded", "stale_files", "notes"}
+    assert set(data) == {"query", "results", "degraded", "stale_files", "notes", "reranked"}
     first = data["results"][0]
     assert {"rel_path", "line_start", "line_end", "location", "symbol", "score", "snippet"} <= set(first)
     json.dumps(data)

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import dataclasses
 import fnmatch
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -77,39 +79,49 @@ def search(
     fused = _fuse(vector_rows, fts_rows, plan, rrf_k)
     ranked = [c for c in fused if _path_ok(c.row["rel_path"], filters.path_glob)]
     ranked = _dedupe(sorted(ranked, key=lambda c: c.score, reverse=True))
+    reranked = False
     if rerank if rerank is not None else bool(config and config.rerank):
-        ranked = _rerank(query, ranked, reranker or _configured_reranker(config), notes)
+        ranked, reranked = _rerank(query, ranked, reranker or _configured_reranker(config), notes)
     ranked = ranked[: max(1, k)]
     if not index.meta.embedding_complete:
         notes.append("Some chunks are not embedded yet (run `ken add .`); they are found by keyword only.")
     results = tuple(_result(c, explain, snippet_lines, snippet_chars) for c in ranked)
-    return SearchResponse(query=query, results=results, degraded=degraded, notes=tuple(notes))
+    return SearchResponse(query=query, results=results, degraded=degraded, notes=tuple(notes), reranked=reranked)
 
 
 def _configured_reranker(config: SearchSettings | None) -> Reranker | None:
     return get_reranker(config.rerank_model) if config and config.rerank_model else None
 
 
-def _rerank(query: str, ranked: list[_Candidate], reranker: Reranker | None, notes: list[str]) -> list[_Candidate]:
-    """Cross-encoder order for the top RERANK_TOP candidates; the rest keep their fused order."""
+def _rerank(
+    query: str, ranked: list[_Candidate], reranker: Reranker | None, notes: list[str]
+) -> tuple[list[_Candidate], bool]:
+    """Cross-encoder order for the top RERANK_TOP candidates; the rest keep their fused order.
+
+    Head scores become 1 + sigmoid(logit) so they always sit above the tail's RRF scores (< 1).
+    Returns (candidates, applied).
+    """
     head, tail = ranked[:RERANK_TOP], ranked[RERANK_TOP:]
-    if reranker is None or not head:
-        if reranker is None:
-            notes.append("Reranking is on but no rerank model is configured ([search].rerank_model).")
-        return ranked
+    if reranker is None:
+        notes.append("Reranking is on but no rerank model is configured ([search].rerank_model).")
+        return ranked, False
+    if not head:
+        return ranked, True
     documents = [c.row["rel_path"] + "\n" + c.row["text"] for c in head]
     try:
         order = rerank_order(query, documents, reranker)
     except KenError as exc:
         notes.append(f"Reranking unavailable ({exc.message}); showing fused order.")
-        return ranked
-    reordered = []
-    for position, score in order:
-        cand = head[position]
-        cand.boosts.append(f"rerank {score:.3f}")
-        cand.score = score
-        reordered.append(cand)
-    return reordered + tail
+        return ranked, False
+    reordered = [
+        dataclasses.replace(head[i], score=1.0 + _sigmoid(logit), boosts=[*head[i].boosts, f"rerank {logit:.3f}"])
+        for i, logit in order
+    ]
+    return reordered + tail, True
+
+
+def _sigmoid(x: float) -> float:
+    return 1.0 / (1.0 + math.exp(-max(-60.0, min(60.0, x))))
 
 
 def where_clause(filters: SearchFilters) -> str | None:

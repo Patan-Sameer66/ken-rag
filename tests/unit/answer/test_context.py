@@ -97,3 +97,39 @@ def test_build_context_small_to_big(indexed) -> None:
     assert "L5: def get(self, key):" in text
     top = build_context(indexed, find_symbol(indexed, "helper"), 2000).render()
     assert "Outline of store.py:" in top and "L4: class Store:" in top
+
+
+def test_truncated_block_cites_lines_sent() -> None:
+    body = "\n".join(f"line number {i} with some padding text" for i in range(40))
+    piece = ContextPiece("a.py", "a.py:10-49", 10, 49, None, "python", body)
+    budget = count_tokens(pack([piece], 10_000).render()) // 3
+    block = pack([piece], budget).blocks[0]
+    assert block.truncated
+    sent = block.body.count("\n") + 1
+    assert block.text.startswith(f"### [1] a.py:10-{10 + sent - 1}\n")
+
+
+def test_split_merged_symbols() -> None:
+    from ken.answer.context import split_merged
+
+    assert split_merged([("a, b, c", 1, 9), ("Cls", 10, 20)]) == [
+        ("a", 1, 9),
+        ("b", 1, 9),
+        ("c", 1, 9),
+        ("Cls", 10, 20),
+    ]
+
+
+def test_outline_window_keeps_hit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
+    source = "".join(
+        f"def function_number_{i}(alpha, beta, gamma):\n    total = alpha + beta + gamma\n"
+        f"    total = total * {i} + 1\n    return total - {i}\n\n\n"
+        for i in range(70)
+    )
+    (tmp_path / "many.py").write_text(source, encoding="utf-8")
+    settings = load_settings(env={})
+    index, _ = add_folder(tmp_path, settings, FakeEmbedder(profile=get_profile(settings.embed.model)))
+    text = build_context(index, find_symbol(index, "function_number_65"), 20_000).render()
+    assert "→L" in text and "def function_number_65" in text.split("```")[0]
+    assert "earlier" in text

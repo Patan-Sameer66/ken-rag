@@ -89,3 +89,29 @@ def test_fastembed_reranker_errors_are_ken_errors(tmp_path: Path) -> None:
     assert reranker.score("q", ["d"]) == [0.5]
     with pytest.raises(KenError, match="2 documents"):
         reranker.score("q", ["d", "e"])
+
+
+def test_rerank_scores_stay_above_fused_scale_and_flag_set(setup) -> None:
+    index, embedder, _ = setup
+
+    class Negative:
+        def score(self, query, documents):
+            return [-5.0 - i for i in range(len(documents))]
+
+    out = search(index, embedder, "retry the request", k=6, rerank=True, reranker=Negative())
+    assert out.reranked and all(1.0 < r.score < 2.0 for r in out.results)
+    assert not search(index, embedder, "retry", rerank=True, reranker=Broken()).reranked
+
+
+def test_failed_reranker_load_is_cached(tmp_path: Path) -> None:
+    calls = []
+
+    def missing(name, cache, offline):
+        calls.append(name)
+        raise OSError("not found locally")
+
+    reranker = FastembedReranker("m", cache_dir=tmp_path, loader=missing)
+    for _ in range(3):
+        with pytest.raises(ModelNotPulled):
+            reranker.score("q", ["d"])
+    assert calls == ["m"]

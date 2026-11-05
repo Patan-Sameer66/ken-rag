@@ -154,6 +154,11 @@ def _run_ken(
                 config=tuned.search,
             )
             timings.append(time.perf_counter() - t0)
+            if config.rerank and not response.reranked:  # never report fused results as a rerank row
+                raise KenError(
+                    f"Reranking did not run for '{config.label}': {'; '.join(response.notes) or 'unknown'}",
+                    "Install `ken-rag[onnx]` and run `ken model pull --onnx <[search].rerank_model>`.",
+                )
             rankings[question.id] = [(r.rel_path, r.symbol) for r in response.results]
     finally:
         getattr(inner, "close", lambda: None)()

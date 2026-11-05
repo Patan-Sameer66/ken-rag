@@ -31,6 +31,7 @@ class FastembedReranker:
         self._cache_dir = cache_dir or onnx_cache_dir()
         self._loader = loader or _load_cross_encoder
         self._encoder: Any = None
+        self._error: KenError | None = None  # a failed load is not retried on every query
         self._lock = threading.Lock()
 
     def score(self, query: str, documents: Sequence[str]) -> list[float]:
@@ -47,8 +48,14 @@ class FastembedReranker:
 
     def _get(self) -> Any:
         with self._lock:
+            if self._error is not None:
+                raise self._error
             if self._encoder is None:
-                self._encoder = self._load()
+                try:
+                    self._encoder = self._load()
+                except KenError as exc:
+                    self._error = exc
+                    raise
             return self._encoder
 
     def _load(self) -> Any:

@@ -4,9 +4,9 @@
 > Run `git status` first; recover any uncommitted work before new tasks. Update this file in the same commit as every task.
 
 ## Current
-- **Phase:** P0-P6a done; P6b deferred (HUMAN-GATE); P7 built, waiting on its HUMAN-GATE. Next: **P8**, then P10, P9, P11.
-- **Last finished task:** P8.1-8.4 context builder, repo map, reranker, eval rerank axis (489 tests).
-- **Next task:** P8 review (python-reviewer + rag-pipeline-reviewer), then P10 `ken setup` + `ken model`. P7 tag after user's HUMAN-GATE.
+- **Phase:** P0-P6a, P8 done; P6b deferred (HUMAN-GATE); P7 built, waiting on its HUMAN-GATE. Next: **P10**, then P9, P11.
+- **Last finished task:** P8 done + RAG review fixes (494 tests).
+- **Next task:** P10.1 `ken setup` wizard (see plan). P7 tag after user's HUMAN-GATE.
   - User priority: build the complete v1 first; real runtime testing later.
   - Embedder model not pulled yet (`ollama pull nomic-embed-text`) - user will do it or ask before P4.
 - **Blockers / notes:** Ollama installed but not running (`ollama serve`). `uv` network calls need `UV_SYSTEM_CERTS=1`. No `gh` CLI (local git only). Docker image `docker/Dockerfile.clean` written but not built yet (built in P12a).
@@ -29,7 +29,7 @@
 | P6a | Eval harness | P5 | done | phase-6a-done |
 | P6b | Dataset + run + DECISION (gate, HUMAN) | P6a | waiting on user (deferred) | |
 | P7 | `ken mcp` (HUMAN check at end) | P6b | built, waiting on user (HUMAN-GATE) | |
-| P8 | Context builder + reranker | P6b | in progress (review) | |
+| P8 | Context builder + reranker | P6b | done (rerank decision deferred to P6b run) | phase-8-done |
 | P9 | `ken ask` | P8 | todo | |
 | P10 | `ken setup` + `ken model` | P6b | todo | |
 | P11 | `ken chat` TUI | P9 | todo | |
@@ -63,11 +63,12 @@
 - Security review #2 (verification): items 2–12 verified; HIGH ReDoS bypass reopened (`"**/" + "*a*/"*8 + "**"` passed per-segment caps, 80 s/match). Fixed: also ≤6 `*` per line and ≤4 wildcard-bearing segments per line (exhaustive probe of all patterns within caps: worst ~4 ms on 40-deep paths). Remaining open, all ≤ MEDIUM: PDF wall-clock timeout; git repo-local config not neutralised beyond fsmonitor (LOW); extra_deny lowercasing alters `[A-Z]` classes (LOW); tokens > 255 chars only partly spanned (LOW).
 - Security review #3 (focused, interrupted by pause): found `*a*/*a*/*a*/` (L^3 on 255-char names). Fixed in `c1646f8`: ≤1 multi-star segment per line + per-ignore-file 2 s cumulative match budget (`BudgetedSpec`; disabling only re-includes repo files, built-in deny list never budgeted). No CRITICAL/HIGH open → tagged per user rule. **Deferred to P12b security pass:** PDF wall-clock timeout, git repo-local config neutralisation, extra_deny `[A-Z]` lowercasing, >255-char token spans.
 
-### P8 (in progress)
+### P8 (done)
 - `answer/context.py`: pure `pack()` (greedy rank order; chunk full -> line-truncated (>= 3 lines) -> dropped; outlines added in a 2nd pass only if they fit; contained duplicates skipped) + `build_context()` (small-to-big: body = full chunk lines from indexed rows, never re-read from disk; outline = parent class members or file top-level defs, `→` marks the hit). Budget check = conservative `estimate_tokens(..., "code")` on the joined render. Property test: 400 seeded random cases (no hypothesis dep).
 - `answer/repomap.py`: levels 12 syms/file -> 4 -> 4 for source only -> none -> priority-ranked file subset + "… N more files". Under budget for this repo at 0..100k tokens.
 - `search/rerank.py`: fastembed `TextCrossEncoder`, strictly offline load, process-wide cache per model; `search(rerank=..., reranker=...)`. fastembed is NOT installed here (optional extra) -> only fake-scorer tests.
 - Eval: `ken eval --rerank on,off` (hybrid only). **P8.4 decision (default-on only if R@5 +2 pts and p50 < 500 ms) deferred to the P6b run** (needs embedder + `ken model pull --onnx BAAI/bge-reranker-base`, which P10 adds). `rerank` stays off.
+- RAG review (ecc:rag-pipeline-reviewer) -> 0 CRITICAL, 2 HIGH, 6 MEDIUM, all fixed except one: rerank scores no longer mix scales with the RRF tail (head = 1 + sigmoid(logit)), `SearchResponse.reranked` flag + eval refuses to report a rerank row that did not rerank; PDF results expand too; chunk text split capped at its line count; outline window always includes the hit; merged "a, b, c" symbols split in outline/repo map; failed reranker load cached; truncated blocks cite the lines actually sent; repo map sorted (dir, name). **Deferred (P13 perf):** repo map scans all rows per call (cache by meta stamp / persist per-file symbols). LOW open: <=3-line or single huge-line chunks are dropped rather than char-cut; contained duplicates skipped even when the container got truncated.
 
 ### P7 (built; HUMAN-GATE open)
 - **mcp 2.3.0: FastMCP renamed `MCPServer` (`mcp.server.mcpserver`)**; `ToolError` -> `is_error` result; sync tools run in worker threads (service serializes with a lock). SDK stdio transport already diverts fd 1 to stderr while serving.
@@ -142,7 +143,7 @@
 - 2026-11-05 (P4b): tree-sitter pinned to 0.25.2 (0.26.0 node-lifetime crash).
 
 ## Change log (plan mutations)
-- 2026-11-05 (P8): INTERFACES — `search(..., reranker=)`, new Answer context section; P8.4 rerank decision deferred with P6b.
+- 2026-11-05 (P8): INTERFACES — `search(..., reranker=)`, `SearchResponse.reranked`, new Answer context section; P8.4 rerank decision deferred with P6b.
 - 2026-11-05: P6b (HUMAN-GATE) deferred; P7/P8/P10 start on provisional defaults (nomic-embed-text) per user instruction "focus on building a complete one first". Defaults revisited when P6b runs.
 - 2026-11-05 (P4a): INTERFACES Store section rewritten to the real API (`add_folder`, module `write_lock`).
 - 2026-11-05 (P3b): INTERFACES — `chunk_file -> ChunkedFile`, position-independent `chunk_id`, duplicates kept.
