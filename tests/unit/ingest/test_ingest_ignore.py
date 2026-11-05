@@ -163,6 +163,9 @@ def test_pathological_patterns_are_dropped(tmp_path: Path) -> None:
         ("**/" + "*a*/" * 3 + "**", False),  # 5 wildcard segments
         ("**/*a*/*b*/**", False),  # 8 stars
         ("**/*a*/b/**", True),
+        ("*a*/*a*/*a*/", False),  # review #3 bypass: L^3 on 3x255-char names
+        ("*a*/*b*", False),  # at most one multi-star segment per line
+        ("*a*/b*/*c", True),
         ("*a*/*b*/*c*/*d*", False),  # 8 stars
         ("**/build/**/*.o", True),
         ("[abc]*/?x/*.py/**", True),
@@ -211,3 +214,30 @@ def test_extra_deny_negation_cannot_unblock_builtin(tmp_path: Path) -> None:
 @pytest.mark.parametrize("rel", ["secrets.sh", "credentials.ps1", "secrets.sql", "credentials.bash"])
 def test_secret_names_in_script_languages_are_denied(tmp_path: Path, rel: str) -> None:
     assert _rules(tmp_path).is_denied(rel, is_dir=False)
+
+
+def test_ignore_file_exceeding_time_budget_is_disabled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from ken.ingest import ignore_file
+
+    (tmp_path / ".gitignore").write_text("*.log\n", encoding="utf-8")
+    rules = _rules(tmp_path)
+    assert rules.is_ignored("a.log", is_dir=False)
+    monkeypatch.setattr(ignore_file, "SPEC_TIME_BUDGET_S", 0.0)
+    rules.is_ignored("b.log", is_dir=False)  # spends > 0 s -> spec disabled
+    assert not rules.is_ignored("c.log", is_dir=False)
+    assert rules.is_denied(".env", is_dir=False)  # built-in deny list is never budgeted
+
+
+def test_long_names_with_wildcard_lines_stay_fast(tmp_path: Path) -> None:
+    import time
+
+    lines = ["*a*/*a*/*a*/", "*a*/a*/*a", "**/a*/*[a-z]*/**/?", "*?*/?*/*?"] * 500
+    (tmp_path / ".gitignore").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    rules = _rules(tmp_path)
+    started = time.perf_counter()
+    for k in range(1, 6):
+        for _ in range(20):
+            rules.is_ignored("/".join(["a" * 255] * k), is_dir=False)
+    assert time.perf_counter() - started < 8.0  # bounded by per-file budget, not by attacker input

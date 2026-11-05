@@ -13,8 +13,8 @@ from pathlib import Path
 from pathspec import GitIgnoreSpec
 
 from ken.ingest.filters import is_junk_dir
+from ken.ingest.ignore_file import BudgetedSpec, safe_lines
 from ken.ingest.ignore_file import load_ignore_file as _load
-from ken.ingest.ignore_file import safe_lines
 from ken.ingest.parsers.languages import detect
 from ken.log import get_logger
 
@@ -86,7 +86,7 @@ GITIGNORE = ".gitignore"
 KENIGNORE = ".kenignore"
 _log = get_logger("ingest.ignore")
 
-_Scoped = tuple[str, GitIgnoreSpec]  # (base dir POSIX-relative to top, spec)
+_Scoped = tuple[str, BudgetedSpec]  # (base dir POSIX-relative to top, spec)
 
 
 @dataclass(frozen=True, eq=False)
@@ -165,7 +165,7 @@ def _decide(specs: Iterable[_Scoped], full: str, is_dir: bool) -> bool | None:
         if base and not full.startswith(base + "/"):
             continue
         sub = full[len(base) + 1 :] if base else full
-        verdict = spec.check_file(sub + "/" if is_dir else sub).include
+        verdict = spec.check(sub + "/" if is_dir else sub)
         if verdict is not None:
             result = verdict
     return result
