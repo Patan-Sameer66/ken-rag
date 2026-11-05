@@ -17,7 +17,7 @@ from ken.models.cache import CachedEmbedder, EmbeddingCache
 from ken.models.embedder import create_embedder
 from ken.paths import find_project_root
 from ken.store.db import Index
-from ken.store.indexer import AddReport, index_folder, open_or_create
+from ken.store.indexer import AddReport, add_folder
 
 MAX_LISTED = 10
 
@@ -39,15 +39,13 @@ def add(
         inner = create_embedder(settings)
         try:
             embedder = CachedEmbedder(inner, cache)
-            index = open_or_create(root, settings, embedder)
-            _offer_gitignore(index)
-            report = _run_with_progress(index, settings, embedder)
+            report = _run_with_progress(root, settings, embedder)
         finally:
             getattr(inner, "close", lambda: None)()
     _print_report(report, embedder)
 
 
-def _run_with_progress(index: Index, settings: Settings, embedder: CachedEmbedder) -> AddReport:
+def _run_with_progress(root: Path, settings: Settings, embedder: CachedEmbedder) -> AddReport:
     counts = {"seen": 0}
     columns = (SpinnerColumn(), TextColumn("{task.description}"), TimeElapsedColumn())
     with Progress(*columns, console=log.console(), transient=True) as progress:
@@ -57,7 +55,13 @@ def _run_with_progress(index: Index, settings: Settings, embedder: CachedEmbedde
             counts["seen"] += 1
             progress.update(task, description=f"[{counts['seen']}] {status}: {rel_path}")
 
-        return index_folder(index, settings, embedder, progress=on_file)
+        def before(index: Index) -> None:
+            progress.stop()  # the .gitignore prompt needs a clean terminal
+            _offer_gitignore(index)
+            progress.start()
+
+        _, report = add_folder(root, settings, embedder, progress=on_file, before_index=before)
+        return report
 
 
 def _print_report(report: AddReport, embedder: CachedEmbedder) -> None:

@@ -1,7 +1,9 @@
 """Incremental indexing: walk -> diff by content hash -> chunk -> embed (batched) -> replace rows.
 
-Crash safety: rows for a file are always deleted before its new rows are added, files.json is saved
-after each flush, and rows whose path is unknown to files.json (a crashed run) are swept as orphans.
+Crash safety per flush: (1) drop the batch's files from files.json and save it, (2) delete their rows,
+(3) add new rows, (4) record new entries and save. A crash anywhere leaves those files absent from
+files.json, so the next run re-indexes them; leftover rows are found because the row count no longer
+matches files.json and swept as orphans.
 """
 
 from __future__ import annotations
@@ -19,10 +21,11 @@ from ken.ingest.types import SourceFile
 from ken.ingest.walker import walk
 from ken.log import get_logger
 from ken.models.embedder import Embedder
-from ken.store.db import Index
+from ken.store.db import Index, write_lock
 from ken.store.meta import FileEntry, read_meta
 
 FLUSH_CHUNKS = 256  # chunks embedded + written per batch (spans files)
+TRANSIENT_SKIPS = ("unreadable",)  # skip reasons that must not delete an indexed file
 ProgressFn = Callable[[str, str], None]  # (rel_path, status: added | modified | unchanged | deleted | skipped)
 
 _log = get_logger("store.indexer")
@@ -50,8 +53,24 @@ class _Batch:
         return sum(len(c.chunks) for _, c in self.files)
 
 
+def add_folder(
+    root: Path,
+    settings: Settings,
+    embedder: Embedder,
+    *,
+    progress: ProgressFn | None = None,
+    before_index: Callable[[Index], None] | None = None,
+) -> tuple[Index, AddReport]:
+    """`ken add`: lock, open or create the index, index incrementally. One writer at a time."""
+    with write_lock(root):
+        index = open_or_create(root, settings, embedder)
+        if before_index is not None:
+            before_index(index)
+        return index, index_folder(index, settings, embedder, progress=progress)
+
+
 def open_or_create(root: Path, settings: Settings, embedder: Embedder) -> Index:
-    """Existing index (embedder checked) or a new one sized by the embedder's probe."""
+    """Existing index (embedder checked) or a new one sized by the embedder's probe. Hold the lock."""
     if read_meta(root) is not None:
         return Index.open(root, settings)
     return Index.create(root, settings, embedder.dim(), getattr(embedder, "backend", settings.embed.backend))
@@ -60,11 +79,11 @@ def open_or_create(root: Path, settings: Settings, embedder: Embedder) -> Index:
 def index_folder(
     index: Index, settings: Settings, embedder: Embedder, *, progress: ProgressFn | None = None
 ) -> AddReport:
+    """Index incrementally. The caller must hold `write_lock(index.root)` (see `add_folder`)."""
     started = time.perf_counter()
-    report = _Run(index, settings, embedder, progress or (lambda rel, status: None))
-    with index.write_lock():
-        report.run()
-    return report.finish(time.perf_counter() - started)
+    run = _Run(index, settings, embedder, progress or (lambda rel, status: None))
+    run.run()
+    return run.finish(time.perf_counter() - started)
 
 
 class _Run:
@@ -74,12 +93,14 @@ class _Run:
         self.batch = _Batch()
         self.added: list[str] = []
         self.modified: list[str] = []
+        self.modified_set: set[str] = set()
         self.deleted: list[str] = []
+        self.kept: set[str] = set()  # transiently unreadable: keep what is indexed
         self.unchanged = self.skipped = self.written = 0
 
     def run(self) -> None:
         self.entries = self.index.files()
-        orphans = self.index.indexed_paths() - set(self.entries)
+        orphans = self._orphans()
         seen: set[str] = set()
         for source in walk(self.index.root, self.settings, self._on_skip):
             seen.add(source.rel_path)
@@ -88,12 +109,16 @@ class _Run:
                 self.unchanged += 1
                 self.progress(source.rel_path, "unchanged")
                 continue
-            (self.modified if previous else self.added).append(source.rel_path)
+            if previous is None:
+                self.added.append(source.rel_path)
+            else:
+                self.modified.append(source.rel_path)
+                self.modified_set.add(source.rel_path)
             self.batch.files.append((source, chunk_file(source, self.settings, self.embedder.profile)))
             if self.batch.chunk_count >= FLUSH_CHUNKS:
                 self._flush()
         self._flush()
-        self._remove(sorted((set(self.entries) | orphans) - seen))
+        self._remove(sorted((set(self.entries) | orphans) - seen - self.kept))
         self.index.refresh()
         self.index.update_meta(indexed_at=time.time(), git_commit=repo_info(self.index.root).head)
 
@@ -111,20 +136,31 @@ class _Run:
             seconds=seconds,
         )
 
+    def _orphans(self) -> set[str]:
+        """Rows for paths files.json does not know. Only scans when counts disagree (rare: after a crash)."""
+        expected = sum(e.chunk_count for e in self.entries.values())
+        if self.index.count() == expected:
+            return set()
+        _log.info("row count differs from files.json; sweeping orphan rows")
+        return self.index.indexed_paths() - set(self.entries)
+
     def _flush(self) -> None:
         if not self.batch.files:
             return
         chunks: list[Chunk] = [c for _, chunked in self.batch.files for c in chunked.chunks]
         vectors = self.embedder.embed_documents([c.embed_text for c in chunks]) if chunks else []
-        self.index.delete_files(source.rel_path for source, _ in self.batch.files)
+        paths = [source.rel_path for source, _ in self.batch.files]
+        for rel in paths:  # checkpoint-before: a crash below leaves these files "unknown" -> re-indexed
+            self.entries.pop(rel, None)
+        self.index.save_files(self.entries)
+        self.index.delete_files(paths)
         self.index.add_chunks(chunks, vectors)
         now = time.time()
         for source, chunked in self.batch.files:
             self.entries[source.rel_path] = _entry(source, chunked, now)
-            status = "modified" if source.rel_path in self.modified else "added"
-            self.progress(source.rel_path, status)
+            self.progress(source.rel_path, "modified" if source.rel_path in self.modified_set else "added")
         self.written += len(chunks)
-        self.index.save_files(self.entries)  # checkpoint: a crash after this loses nothing already embedded
+        self.index.save_files(self.entries)
         self.batch = _Batch()
 
     def _remove(self, rel_paths: list[str]) -> None:
@@ -139,6 +175,8 @@ class _Run:
 
     def _on_skip(self, rel_path: str, reason: str) -> None:
         self.skipped += 1
+        if reason.startswith(TRANSIENT_SKIPS) and rel_path in self.entries:
+            self.kept.add(rel_path)
         _log.debug("skip %s: %s", rel_path, reason)
         self.progress(rel_path, "skipped")
 

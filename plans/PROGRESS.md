@@ -4,9 +4,9 @@
 > Run `git status` first; recover any uncommitted work before new tasks. Update this file in the same commit as every task.
 
 ## Current
-- **Phase:** P0-P3b done on main. Next: **P4a store + sync incremental index**.
-- **Last finished task:** P4a store/indexer/CLI (408 tests); review running.
-- **Next task:** apply P4a review findings, tag `phase-4a-done`, then P4b (progressive embedding, reindex swap).
+- **Phase:** P0-P4a done on main. Next: **P4b progressive embedding, cache wiring, reindex**.
+- **Last finished task:** P4a + review fixes (414 tests).
+- **Next task:** P4b.1 split indexer into rows+FTS phase and embed phase (`vector` null until embedded).
   - User priority: build the complete v1 first; real runtime testing later.
   - Embedder model not pulled yet (`ollama pull nomic-embed-text`) - user will do it or ask before P4.
 - **Blockers / notes:** Ollama installed but not running (`ollama serve`). `uv` network calls need `UV_SYSTEM_CERTS=1`. No `gh` CLI (local git only). Docker image `docker/Dockerfile.clean` written but not built yet (built in P12a).
@@ -22,7 +22,7 @@
 | P2 | Ingest | P0 | done | phase-2-done |
 | P3a | Code chunking | P1, P2 | done | phase-3a-done |
 | P3b | Prose, headers, identifiers, secrets | P3a | done | phase-3b-done |
-| P4a | Store + sync incremental index | P3b | todo | |
+| P4a | Store + sync incremental index | P3b | done | phase-4a-done |
 | P4b | Progressive embed, cache, reindex | P4a | todo | |
 | P5 | Hybrid search + `ken search` | P4b | todo | |
 | P6a | Eval harness | P5 | todo | |
@@ -62,11 +62,12 @@
 - Security review #2 (verification): items 2–12 verified; HIGH ReDoS bypass reopened (`"**/" + "*a*/"*8 + "**"` passed per-segment caps, 80 s/match). Fixed: also ≤6 `*` per line and ≤4 wildcard-bearing segments per line (exhaustive probe of all patterns within caps: worst ~4 ms on 40-deep paths). Remaining open, all ≤ MEDIUM: PDF wall-clock timeout; git repo-local config not neutralised beyond fsmonitor (LOW); extra_deny lowercasing alters `[A-Z]` classes (LOW); tokens > 255 chars only partly spanned (LOW).
 - Security review #3 (focused, interrupted by pause): found `*a*/*a*/*a*/` (L^3 on 255-char names). Fixed in `c1646f8`: ≤1 multi-star segment per line + per-ignore-file 2 s cumulative match budget (`BudgetedSpec`; disabling only re-includes repo files, built-in deny list never budgeted). No CRITICAL/HIGH open → tagged per user rule. **Deferred to P12b security pass:** PDF wall-clock timeout, git repo-local config neutralisation, extra_deny `[A-Z]` lowercasing, >255-char token spans.
 
-### P4a (in review)
+### P4a (done)
 - `store/schema.py` (Arrow schema; `vector` = nullable `fixed_size_list<float32>[dim]`), `store/meta.py` (`Meta`, `FileEntry`, atomic JSON with Windows replace retries), `store/db.py` (`Index.open/create`, `write_lock` -> `IndexLocked`, `delete_files` with `sql_string`, `add_chunks`, `refresh` = FTS index create-once + `optimize(cleanup_older_than=VERSION_RETENTION=5min)`), `store/indexer.py` (`open_or_create`, `index_folder` -> `AddReport`), `store/status.py`, CLI `add/status/list/clear`.
 - LanceDB notes: `to_lance()` needs pylance (not installed) -> column scans via `table.search().select([...]).limit(None)`; `optimize(cleanup_older_than=0)` breaks concurrent readers -> 5 min retention; `LANCE_LOG=error` set before import (Rust deprecation chatter); readers use `read_consistency_interval=0`.
 - Index is self-healing: rows deleted before re-add, files.json checkpoint per 256-chunk flush, orphan sweep (`indexed_paths() - files.json`).
 - Smoke (fake embedder) on `src/ken`: 57 files -> 378 chunks in 0.6 s; re-run embeds nothing.
+- Review (python-reviewer) -> 3 HIGH, 8 MEDIUM, all fixed: `add_folder` locks before create; `create` overwrites stale tables; checkpoint-before each flush (crash + revert converges); orphan sweep only when row count != files.json; modified set (no O(n^2)); fsync + KenError on JSON writes; corrupt files.json -> full re-index; `clear` locks + removes meta.json first; readers never create tables; `update_meta` re-reads; transiently unreadable files kept.
 
 ### P3b (done)
 - `chunk/prose.py` (headings -> paragraphs/fenced blocks -> sentences, packed under cap with ~12% overlap inside a section; heading opens a new chunk once current is >=25% full; oversized fences split by lines; `symbol_type="doc"`, `symbol_name` = section heading), `chunk/identifiers.py` (`search_text`), `chunk/context_header.py` (File / Symbol / Signature / relevant Imports; 80-token reserve), `chunk/assemble.py` (`chunk_file`).
@@ -97,6 +98,7 @@
 - 2026-11-04 (P0): `uv` needs `UV_SYSTEM_CERTS=1` on this host (TLS interception).
 
 ## Change log (plan mutations)
+- 2026-11-05 (P4a): INTERFACES Store section rewritten to the real API (`add_folder`, module `write_lock`).
 - 2026-11-05 (P3b): INTERFACES — `chunk_file -> ChunkedFile`, position-independent `chunk_id`, duplicates kept.
 - 2026-11-04 (P1): INTERFACES — `LLMSettings.min_num_ctx`, `OllamaRequestFailed`, `ModelNotPulled(fix=)`, `LLMBackend.num_ctx()`, `options` optional, `profile_hash(backend=)`, embedder `backend`/`close()`.
 - 2026-11-04 rev 2: adversarial review applied — split P3/P4/P6/P12/P13; added INTERFACES.md, HUMAN-GATEs, numeric P6 gate, LanceDB FTS refresh/merge_insert, Windows-safe reindex swap, MCP stdout safety, dirty-tree resume step.

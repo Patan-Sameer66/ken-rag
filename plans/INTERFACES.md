@@ -92,20 +92,25 @@ def search_text(text: str) -> str          # ken.chunk.identifiers — SAME func
 ```
 Identical chunks in one file are all kept (distinct `chunk_id` via occurrence). Secret-bearing spans are dropped; `warnings` name file:line + kind only.
 
-## Store (P4a/P4b)
-LanceDB table `chunks`: all `Chunk` fields + `content_hash`, `vector: fixed_size_list<float32>[dim]` (nullable until embedded).
+## Store (P4a/P4b)  — `ken.store.{db,indexer,meta,status}`
+LanceDB table `chunks` at `.ken/<meta.active_index>/`: all `Chunk` fields + `vector: fixed_size_list<float32>[meta.dim]` (nullable until embedded). FTS index on `search_text`.
 ```python
-class Index:
+def write_lock(root, timeout_s=5.0)                 # ctx manager, `.ken/write.lock`, raises IndexLocked
+class Index:                                        # readers only open; only create() makes the table
     @classmethod
-    def open(cls, root: Path, settings: Settings) -> "Index"      # raises NoIndex/SchemaMismatch/EmbedderMismatch
-    def add(self, path: Path, progress: Progress | None) -> AddReport
-    def status(self) -> StatusReport          # new/modified/deleted, embedding_pct, fallbacks, warnings
-    def list_files(self) -> list[FileEntry]
-    def vector_search(self, vec, n, filters) -> list[Hit]
-    def fts_search(self, query_text, n, filters) -> list[Hit]
-    def find_symbol(self, name, symbol_type=None) -> list[Hit]
-    def read_lines(self, rel_path, a, b) -> str   # confined to root + ignore rules
+    def open(cls, root, settings, *, check_embedder=True) -> Index   # NoIndex / SchemaMismatch / EmbedderMismatch
+    @classmethod
+    def create(cls, root, settings, dim, backend) -> Index           # under write_lock; overwrites stale table
+    meta: Meta; root: Path; table (LanceTable; SchemaMismatch if missing)
+    def files(self) -> dict[str, FileEntry]; def save_files(...)
+    def count(self, where=None) -> int; def indexed_paths(self) -> set[str]
+    def add_chunks(self, chunks, vectors); def delete_files(self, rel_paths); def refresh(self)
+    def update_meta(self, **changes)                # re-reads meta.json first
+def add_folder(root, settings, embedder, *, progress=None, before_index=None) -> tuple[Index, AddReport]
+def compute_status(index, settings) -> StatusReport
+def sql_string(value) -> str                        # always use for filters on paths/names
 ```
+P5 adds search helpers on top of `Index.table` (vector / fts / find_symbol / read_lines) in `ken.search`.
 
 ## Search (P5)
 ```python

@@ -15,7 +15,7 @@ from ken.errors import EmbedderMismatch, IndexLocked, NoIndex, SchemaMismatch
 from ken.models.profiles import get_profile
 from ken.store import db as store_db
 from ken.store.db import Index, sql_string
-from ken.store.indexer import index_folder, open_or_create
+from ken.store.indexer import add_folder, index_folder, open_or_create
 
 
 @pytest.fixture
@@ -42,8 +42,7 @@ def embedder(settings) -> FakeEmbedder:
 
 
 def build(root: Path, settings, embedder):
-    index = open_or_create(root, settings, embedder)
-    return index, index_folder(index, settings, embedder)
+    return add_folder(root, settings, embedder)
 
 
 def assert_consistent(index: Index) -> None:
@@ -98,7 +97,8 @@ def test_orphan_rows_from_crashed_run_are_swept(repo: Path, settings, embedder) 
 
 
 def test_crash_mid_run_then_rerun_recovers(repo: Path, settings, embedder, monkeypatch) -> None:
-    index = open_or_create(repo, settings, embedder)
+    with store_db.write_lock(repo):
+        index = open_or_create(repo, settings, embedder)
     original = embedder.embed_documents
 
     def failing(texts):
@@ -186,3 +186,71 @@ def _any_chunk(index: Index) -> Chunk:
     row = index.table.search().limit(1).to_list()[0]
     fields = {f.name for f in dataclasses.fields(Chunk)}
     return Chunk(**{k: v for k, v in row.items() if k in fields})
+
+
+# -- regressions from the P4a review -------------------------------------------------------------
+
+
+def test_crash_between_delete_and_save_then_revert_converges(repo: Path, settings, embedder, monkeypatch) -> None:
+    index, _ = build(repo, settings, embedder)
+    original_text = (repo / "pkg" / "retry.py").read_text(encoding="utf-8")
+    (repo / "pkg" / "retry.py").write_text("def changed():\n    return 2\n", encoding="utf-8")
+    original_add = Index.add_chunks
+
+    def crash_after_delete(self, chunks, vectors):
+        raise RuntimeError("power cut")
+
+    monkeypatch.setattr(Index, "add_chunks", crash_after_delete)
+    with pytest.raises(RuntimeError), store_db.write_lock(repo):
+        index_folder(Index.open(repo, settings), settings, embedder)
+    monkeypatch.setattr(Index, "add_chunks", original_add)
+    (repo / "pkg" / "retry.py").write_text(original_text, encoding="utf-8")  # user reverts the edit
+    index, report = build(repo, settings, embedder)
+    assert "pkg/retry.py" in report.added  # re-indexed, not wrongly "unchanged" with missing rows
+    assert_consistent(index)
+
+
+def test_corrupt_files_json_recovers(repo: Path, settings, embedder) -> None:
+    build(repo, settings, embedder)
+    (repo / ".ken" / "files.json").write_text("{not json", encoding="utf-8")
+    index, report = build(repo, settings, embedder)
+    assert len(report.added) == 3
+    assert_consistent(index)
+
+
+def test_transiently_unreadable_file_is_not_deleted(repo: Path, settings, embedder, monkeypatch) -> None:
+    build(repo, settings, embedder)
+    import ken.store.indexer as indexer
+
+    real_walk = indexer.walk
+
+    def flaky_walk(root, settings, on_skip=None):
+        for source in real_walk(root, settings, on_skip):
+            if source.rel_path == "pkg/auth.py":
+                on_skip(source.rel_path, "unreadable: sharing violation")
+                continue
+            yield source
+
+    monkeypatch.setattr(indexer, "walk", flaky_walk)
+    index, report = build(repo, settings, embedder)
+    assert report.deleted == () and index.count("rel_path = 'pkg/auth.py'") > 0
+
+
+def test_create_replaces_table_left_by_crashed_create(repo: Path, settings) -> None:
+    with store_db.write_lock(repo):
+        Index.create(repo, settings, dim=4, backend="ollama")
+    (repo / ".ken" / "meta.json").unlink()  # crash before the marker
+    emb = FakeEmbedder(profile=get_profile(settings.embed.model), dimension=9)
+    index, _ = build(repo, settings, emb)
+    assert index.meta.dim == 9
+    assert_consistent(index)
+
+
+def test_readers_never_create_tables(repo: Path, settings, embedder) -> None:
+    build(repo, settings, embedder)
+    import shutil
+
+    shutil.rmtree(repo / ".ken" / "index")
+    with pytest.raises(SchemaMismatch):
+        Index.open(repo, settings).count()
+    assert not (repo / ".ken" / "index" / "chunks.lance").exists()  # connect may make the dir, never a table

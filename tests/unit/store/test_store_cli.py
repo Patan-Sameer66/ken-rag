@@ -83,3 +83,17 @@ def test_commands_without_index_explain_fix(repo: Path) -> None:
 def test_add_rejects_files(repo: Path) -> None:
     result = runner.invoke(app, ["add", "app.py"])
     assert result.exit_code != 0 and "not a directory" in str(result.exception)
+
+
+def test_clear_removes_marker_first_even_if_rmtree_fails(repo: Path, monkeypatch) -> None:
+    import shutil
+
+    invoke("add", ".")
+
+    def failing_rmtree(path, *a, **k):
+        raise PermissionError("file in use")
+
+    monkeypatch.setattr(shutil, "rmtree", failing_rmtree)
+    result = runner.invoke(app, ["clear", "--yes"])
+    assert result.exit_code != 0 and "already disabled" in result.exception.fix
+    assert not (repo / ".ken" / "meta.json").exists()

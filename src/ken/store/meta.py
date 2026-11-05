@@ -12,12 +12,14 @@ from pathlib import Path
 from typing import Any
 
 from ken.errors import KenError, SchemaMismatch
+from ken.log import get_logger
 from ken.paths import INDEX_MARKER, ken_dir
 from ken.store.schema import SCHEMA_VERSION
 
 FILES_NAME = "files.json"
 _REPLACE_RETRIES = 10
 _REPLACE_BACKOFF_S = 0.05
+_log = get_logger("store.meta")
 
 
 @dataclass(frozen=True)
@@ -77,7 +79,11 @@ def write_meta(root: Path, meta: Meta) -> None:
 
 
 def read_files(root: Path) -> dict[str, FileEntry]:
-    raw = _read_json(ken_dir(root) / FILES_NAME) or {}
+    try:
+        raw = _read_json(ken_dir(root) / FILES_NAME) or {}
+    except SchemaMismatch as exc:  # recoverable: all rows become orphans and every file is re-indexed
+        _log.warning("%s; rebuilding file tracking", exc)
+        raw = {}
     entries: dict[str, FileEntry] = {}
     for rel_path, data in raw.get("files", {}).items():
         try:
@@ -96,17 +102,28 @@ def write_files(root: Path, entries: Mapping[str, FileEntry]) -> None:
 
 def write_json_atomic(path: Path, data: Any) -> None:
     """tmp file + os.replace; retries because Windows refuses to replace a file a reader has open."""
-    path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tmp.open("w", encoding="utf-8") as handle:
+            handle.write(json.dumps(data, indent=1, ensure_ascii=False))
+            handle.flush()
+            os.fsync(handle.fileno())  # never leave a truncated file behind on power loss
+        _replace_with_retries(tmp, path)
+    except OSError as exc:
+        tmp.unlink(missing_ok=True)
+        raise KenError(f"Could not write {path}: {exc}", "Check free disk space and permissions.") from exc
+
+
+def _replace_with_retries(tmp: Path, path: Path) -> None:
+    """Windows refuses to replace a file another process has open; that is usually momentary."""
     for attempt in range(_REPLACE_RETRIES):
         try:
             os.replace(tmp, path)
             return
         except PermissionError:
             if attempt == _REPLACE_RETRIES - 1:
-                tmp.unlink(missing_ok=True)
-                raise KenError(f"Could not update {path.name}: file is in use.", "Retry in a moment.") from None
+                raise
             time.sleep(_REPLACE_BACKOFF_S * (attempt + 1))
 
 
