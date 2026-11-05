@@ -4,15 +4,15 @@
 > Run `git status` first; recover any uncommitted work before new tasks. Update this file in the same commit as every task.
 
 ## Current
-- **Phase:** P0-P5 done on main. Next: **P6a eval harness**.
-- **Last finished task:** P5 hybrid search (441 tests).
-- **Next task:** P6a.1 `eval/dataset.py` (yaml schema with pinned repo commit + questions).
+- **Phase:** P0-P6a done; P6b deferred (HUMAN-GATE). Next: **P7 `ken mcp`**, then P8, P10, P9, P11.
+- **Last finished task:** P6a eval harness + dogfood keyword eval (449 tests).
+- **Next task:** P7.1 `mcp/server.py` (FastMCP stdio, `ken_search`, `ken_find_symbol`, `ken_status`).
   - User priority: build the complete v1 first; real runtime testing later.
   - Embedder model not pulled yet (`ollama pull nomic-embed-text`) - user will do it or ask before P4.
 - **Blockers / notes:** Ollama installed but not running (`ollama serve`). `uv` network calls need `UV_SYSTEM_CERTS=1`. No `gh` CLI (local git only). Docker image `docker/Dockerfile.clean` written but not built yet (built in P12a).
 
 ## Waiting on user (HUMAN-GATE)
-- —
+- P6b: verify `eval/datasets/ken-self.yaml` expectations; pull embedders; run the full eval (commands in P6b notes). Build continues meanwhile (user: complete build first, runtime testing later).
 
 ## Phases
 | Phase | Name | Depends | Status | Tag |
@@ -25,8 +25,8 @@
 | P4a | Store + sync incremental index | P3b | done | phase-4a-done |
 | P4b | Progressive embed, cache, reindex | P4a | done | phase-4b-done |
 | P5 | Hybrid search + `ken search` | P4b | done | phase-5-done |
-| P6a | Eval harness | P5 | todo | |
-| P6b | Dataset + run + DECISION (gate, HUMAN) | P6a | todo | |
+| P6a | Eval harness | P5 | done | phase-6a-done |
+| P6b | Dataset + run + DECISION (gate, HUMAN) | P6a | waiting on user (deferred) | |
 | P7 | `ken mcp` (HUMAN check at end) | P6b | todo | |
 | P8 | Context builder + reranker | P6b | todo | |
 | P9 | `ken ask` | P8 | todo | |
@@ -61,6 +61,15 @@
 - Security review #1 (security-reviewer agent) → 3 HIGH, 5 MEDIUM, 4 LOW. Fixed: HIGH ReDoS via repo `.gitignore` (pathspec backtracking; new `ingest/ignore_file.py`: ≤64 KB, ≤2000 lines, ≤512 chars/line, ≤3 `**` per line, ≤2 `*` per segment, symlinked ignore files skipped); HIGH junction escape on py<3.12 (every dir realpath-checked inside root); HIGH deep-JSON notebook `RecursionError` aborting walk (parse() maps RecursionError/MemoryError/ValueError/TypeError → ParseError; walker catches any parser exception as a reported skip). MEDIUM: all file symlinks skipped (in-root link to `.env` bypassed deny); name-deny exemption limited to general-purpose languages (secrets.sh/.ps1/.sql denied); private-key finding spans body to END marker (or 16 KB) via bounded search (quadratic regex found + fixed); PDF caps 2000 pages / 5 M chars; charset detection on 64 KB sample. LOW: S_ISREG check + `O_NOFOLLOW|O_NONBLOCK` open + fstat; git stdout decoded as UTF-8 (non-ASCII toplevel was mojibake on Windows), `core.fsmonitor=false`, `GIT_OPTIONAL_LOCKS=0`; extra_deny `!` negations rejected; added gitlab/npm/hf/xapp/sendgrid formats, trailing `\b` → `(?![A-Za-z0-9])`. Not done: PDF wall-clock timeout (needs worker process — revisit with P3a process pool), JWT / `password=` heuristics (too noisy).
 - Security review #2 (verification): items 2–12 verified; HIGH ReDoS bypass reopened (`"**/" + "*a*/"*8 + "**"` passed per-segment caps, 80 s/match). Fixed: also ≤6 `*` per line and ≤4 wildcard-bearing segments per line (exhaustive probe of all patterns within caps: worst ~4 ms on 40-deep paths). Remaining open, all ≤ MEDIUM: PDF wall-clock timeout; git repo-local config not neutralised beyond fsmonitor (LOW); extra_deny lowercasing alters `[A-Z]` classes (LOW); tokens > 255 chars only partly spanned (LOW).
 - Security review #3 (focused, interrupted by pause): found `*a*/*a*/*a*/` (L^3 on 255-char names). Fixed in `c1646f8`: ≤1 multi-star segment per line + per-ignore-file 2 s cumulative match budget (`BudgetedSpec`; disabling only re-includes repo files, built-in deny list never budgeted). No CRITICAL/HIGH open → tagged per user rule. **Deferred to P12b security pass:** PDF wall-clock timeout, git repo-local config neutralisation, extra_deny `[A-Z]` lowercasing, >255-char token spans.
+
+### P6a (done)
+- `eval/{dataset,metrics,baselines,runner,report}.py`, hidden `ken eval <yaml> --embedders --modes --chunking --headers --out`. Runner indexes a **working copy** in the global cache (never writes into the evaluated repo), shares one embedding cache across configs, records build time / index size / p50 query, file-level + symbol-level Recall@5/10 + MRR, per question type. `search(mode=hybrid|vector|fts)`. Keyword-only configs use a stub embedder (no Ollama needed).
+- Grep baseline: ripgrep if on PATH, else pure-Python count (ripgrep is NOT installed on this host).
+
+### P6b (prepared, HUMAN-GATE)
+- Dataset `eval/datasets/ken-self.yaml`: 30 dogfood questions on this repo (15 conceptual, 10 identifier, 2 cross-file, 3 docs). Drafted by the agent -> **needs user verification**.
+- First offline numbers (`eval/results/ken-self-keyword-baseline.md`): ken keyword-only Recall@5 **90%**, MRR 0.69, p50 13 ms vs grep (python fallback) 60%, MRR 0.32, 172 ms. Vector/hybrid pending an embedder.
+- To finish P6b: `ollama pull nomic-embed-text` (+ `qwen3-embedding:0.6b`), then `uv run ken eval eval/datasets/ken-self.yaml --embedders nomic-embed-text,qwen3-embedding:0.6b`; gate = hybrid R@5 >= grep + 10 pts AND >= vector + 3 pts; write `eval/DECISION.md`. Popular-repo datasets (Python/TS/Go) belong to P13a.
 
 ### P5 (done)
 - `search/types.py`, `search/query.py` (identifier detection -> weights; `fts_terms` sanitizes operators/quotes), `search/hybrid.py` (`search`), `search/symbols.py` (`find_symbol`), CLI `ken search` (Rich + syntax-highlighted snippets, `--json`, `--explain`, `--lang/--path/--type`, `-n` lines).
@@ -118,6 +127,7 @@
 - 2026-11-05 (P4b): tree-sitter pinned to 0.25.2 (0.26.0 node-lifetime crash).
 
 ## Change log (plan mutations)
+- 2026-11-05: P6b (HUMAN-GATE) deferred; P7/P8/P10 start on provisional defaults (nomic-embed-text) per user instruction "focus on building a complete one first". Defaults revisited when P6b runs.
 - 2026-11-05 (P4a): INTERFACES Store section rewritten to the real API (`add_folder`, module `write_lock`).
 - 2026-11-05 (P3b): INTERFACES — `chunk_file -> ChunkedFile`, position-independent `chunk_id`, duplicates kept.
 - 2026-11-04 (P1): INTERFACES — `LLMSettings.min_num_ctx`, `OllamaRequestFailed`, `ModelNotPulled(fix=)`, `LLMBackend.num_ctx()`, `options` optional, `profile_hash(backend=)`, embedder `backend`/`close()`.

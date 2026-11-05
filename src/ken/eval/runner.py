@@ -18,6 +18,7 @@ from ken.eval.dataset import Dataset, Question
 from ken.eval.metrics import Hit, Scores, file_ranking, first_hit_rank, median_ms, score
 from ken.models.cache import CachedEmbedder, EmbeddingCache
 from ken.models.embedder import Embedder, create_embedder
+from ken.models.types import EmbedderProfile
 from ken.paths import global_cache_dir, ken_dir
 from ken.search.hybrid import search
 from ken.setup.hardware import detect_hardware
@@ -41,6 +42,8 @@ class EvalConfig:
     def label(self) -> str:
         if self.mode == "grep":
             return "ripgrep baseline"
+        if self.mode == "fts":
+            return f"keyword only | {self.chunking}"
         return f"{self.mode} | {self.embedder} | {self.chunking}{'' if self.headers else ' | no headers'}"
 
 
@@ -129,7 +132,7 @@ def _run_ken(
         chunk=dataclasses.replace(settings.chunk, strategy=config.chunking, use_headers=config.headers),
     )
     shutil.rmtree(ken_dir(work), ignore_errors=True)  # every config builds its own index from scratch
-    inner = factory(tuned)
+    inner = _KeywordOnly() if config.mode == "fts" else factory(tuned)  # fts needs no model at all
     embedder = CachedEmbedder(inner, cache)
     try:
         started = time.perf_counter()
@@ -184,6 +187,24 @@ def _summarise(
         index_mb=size,
         misses=tuple(qid for qid, rank in file_ranks.items() if rank is None),
     )
+
+
+class _KeywordOnly:
+    """Stand-in embedder for keyword-only configs: 1-dim zero vectors, so evals run without Ollama."""
+
+    backend = "none"
+
+    def __init__(self) -> None:
+        self.profile = EmbedderProfile(name="keyword-only")
+
+    def dim(self) -> int:
+        return 1
+
+    def embed_documents(self, texts: Sequence[str]) -> list[list[float]]:
+        return [[0.0] for _ in texts]
+
+    def embed_query(self, text: str) -> list[float]:
+        return [0.0]
 
 
 def _working_copy(source: Path, target: Path) -> Path:

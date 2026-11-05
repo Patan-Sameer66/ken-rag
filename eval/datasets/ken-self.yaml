@@ -1,0 +1,60 @@
+# Dogfood dataset: questions about ken-rag's own source (this repo). Runs offline via repo_path.
+# The runner copies the repo to its cache before indexing, so this never writes into the checkout.
+# HUMAN-GATE (P6b): verify expected file/symbol for each question before trusting the numbers.
+name: ken-self
+repo_path: ../..
+questions:
+  # -- conceptual: user does not know the names ----------------------------------------------
+  - {id: c01, type: conceptual, text: where are embedding vectors cached so reindexing is cheap,
+     expected: [{file: src/ken/models/cache.py, symbol: CachedEmbedder}]}
+  - {id: c02, type: conceptual, text: how does ken avoid crashing when antivirus intercepts TLS,
+     expected: [{file: src/ken/models/ollama.py, symbol: safe_ssl_context}]}
+  - {id: c03, type: conceptual, text: code that retries failed HTTP requests to the model server with backoff,
+     expected: [{file: src/ken/models/ollama.py, symbol: _request}]}
+  - {id: c04, type: conceptual, text: how is the default language model chosen from the machine's memory,
+     expected: [{file: src/ken/setup/hardware.py, symbol: resolve_llm_model}]}
+  - {id: c05, type: conceptual, text: where are secrets like API keys detected in source files,
+     expected: [{file: src/ken/ingest/secrets.py, symbol: scan_secrets}]}
+  - {id: c06, type: conceptual, text: how are search results from keyword and semantic search combined,
+     expected: [{file: src/ken/search/hybrid.py, symbol: _fuse}]}
+  - {id: c07, type: conceptual, text: what stops two processes from writing the index at the same time,
+     expected: [{file: src/ken/store/db.py, symbol: write_lock}]}
+  - {id: c08, type: conceptual, text: how does a rebuild switch to the new index without breaking readers,
+     expected: [{file: src/ken/store/reindex.py, symbol: reindex_folder}]}
+  - {id: c09, type: conceptual, text: splitting camelCase and snake_case names for full text search,
+     expected: [{file: src/ken/chunk/identifiers.py, symbol: identifier_parts}]}
+  - {id: c10, type: conceptual, text: how are long functions split while keeping their signature,
+     expected: [{file: src/ken/chunk/code.py, symbol: split}]}
+  - {id: c11, type: conceptual, text: where are doc comments attached to the function below them,
+     expected: [{file: src/ken/chunk/treesitter.py, symbol: leading_comment_row}]}
+  - {id: c12, type: conceptual, text: how does indexing recover after a crash in the middle of a run,
+     expected: [{file: src/ken/store/indexer.py}]}
+  - {id: c13, type: conceptual, text: where is the context window size for generation decided,
+     expected: [{file: src/ken/models/llm.py, symbol: resolve_num_ctx}]}
+  - {id: c14, type: conceptual, text: parsing jupyter notebooks into cells,
+     expected: [{file: src/ken/ingest/parsers/notebook.py, symbol: parse_notebook}]}
+  - {id: c15, type: conceptual, text: how are gitignore rules and the built in deny list applied,
+     expected: [{file: src/ken/ingest/ignore.py}]}
+  # -- identifier: user knows (part of) the name ----------------------------------------------
+  - {id: i01, type: identifier, text: find_project_root, expected: [{file: src/ken/paths.py, symbol: find_project_root}]}
+  - {id: i02, type: identifier, text: what does embed_pending do, expected: [{file: src/ken/store/indexer.py, symbol: embed_pending}]}
+  - {id: i03, type: identifier, text: OllamaEmbedder, expected: [{file: src/ken/models/embedder.py, symbol: OllamaEmbedder}]}
+  - {id: i04, type: identifier, text: chunk_token_cap, expected: [{file: src/ken/models/tokens.py, symbol: chunk_token_cap}]}
+  - {id: i05, type: identifier, text: profile_hash, expected: [{file: src/ken/models/profiles.py, symbol: profile_hash}]}
+  - {id: i06, type: identifier, text: Index.reopen_if_switched, expected: [{file: src/ken/store/db.py, symbol: reopen_if_switched}]}
+  - {id: i07, type: identifier, text: plan_query, expected: [{file: src/ken/search/query.py, symbol: plan_query}]}
+  - {id: i08, type: identifier, text: find_symbol, expected: [{file: src/ken/search/symbols.py, symbol: find_symbol}]}
+  - {id: i09, type: identifier, text: chunkFile assemble, expected: [{file: src/ken/chunk/assemble.py, symbol: chunk_file}]}
+  - {id: i10, type: identifier, text: load_settings, expected: [{file: src/ken/config.py, symbol: load_settings}]}
+  # -- cross-file ------------------------------------------------------------------------------
+  - {id: x01, type: cross_file, text: how does ken add go from walking files to rows in the table,
+     expected: [{file: src/ken/store/indexer.py}, {file: src/ken/cli/commands/add.py}]}
+  - {id: x02, type: cross_file, text: how does a search query become ranked results,
+     expected: [{file: src/ken/search/hybrid.py}, {file: src/ken/search/query.py}]}
+  # -- docs / prose -----------------------------------------------------------------------------
+  - {id: d01, type: docs, text: what is the pitch of the project and how does it differ from competitors,
+     expected: [{file: ken-rag-spec-v2.md}]}
+  - {id: d02, type: docs, text: what to do when a session resumes after an API limit,
+     expected: [{file: plans/ken-rag-build.md}, {file: CLAUDE.md}]}
+  - {id: d03, type: docs, text: which environments are used to test on Windows Home,
+     expected: [{file: ken-rag-spec-v3.md}]}
