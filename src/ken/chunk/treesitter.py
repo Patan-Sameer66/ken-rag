@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+
 import tree_sitter as ts
 
 from ken.chunk.languages import SPECS, LangSpec, get_parser, supported
@@ -12,6 +14,7 @@ MAX_SIGNATURE_CHARS = 400
 MAX_DOC_LINES = 4
 ANONYMOUS = "<anonymous>"
 _FUNCTION_VALUES = frozenset({"arrow_function", "function_expression", "function", "generator_function"})
+_state = threading.local()  # source bytes of the extraction running on this thread
 _C_NAME_NODES = frozenset(
     {"identifier", "field_identifier", "qualified_identifier", "destructor_name", "operator_name", "operator_cast"}
 )
@@ -21,8 +24,15 @@ def extract_definitions(text: str, language: str | None) -> tuple[Definition, ..
     """Top-level definitions (with nested children), or None when the language has no grammar."""
     if language is None or not supported(language):
         return None
-    tree = get_parser(language).parse(text.encode("utf-8"))
-    return tuple(_Extractor(SPECS[language], text.split("\n"), language).collect(tree.root_node))
+    # Keep the source bytes alive and read node text from them by offset: `Node.text` in tree-sitter 0.26
+    # points into the parse buffer, and a temporary `text.encode()` freed mid-walk caused access violations.
+    source = text.encode("utf-8")
+    tree = get_parser(language).parse(source)
+    _state.source = source
+    try:
+        return tuple(_Extractor(SPECS[language], text.split("\n"), language).collect(tree.root_node))
+    finally:
+        _state.source = b""
 
 
 def has_syntax_errors(text: str, language: str) -> bool:
@@ -175,4 +185,5 @@ def _end_row(node: ts.Node) -> int:
 
 
 def _text(node: ts.Node) -> str:
-    return (node.text or b"").decode("utf-8", errors="replace")
+    source: bytes = getattr(_state, "source", b"")
+    return source[node.start_byte : node.end_byte].decode("utf-8", errors="replace")

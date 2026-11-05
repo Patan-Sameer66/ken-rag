@@ -126,3 +126,54 @@ def test_crashed_partial_dir_swept_after_retention(repo: Path, monkeypatch) -> N
     monkeypatch.setattr(store_db, "VERSION_RETENTION", timedelta(0))
     add_folder(repo, settings, fake(settings))
     assert index_dirs(repo) == ["index"]
+
+
+# -- regressions from the P4b review -----------------------------------------------------------
+
+
+def test_bad_vectors_become_ken_errors_and_flags_stay_honest(repo: Path, monkeypatch) -> None:
+    settings = load_settings(env={})
+    emb = fake(settings)
+    original = emb.embed_documents
+    monkeypatch.setattr(emb, "embed_documents", lambda texts: [[0.1, 0.2]] * len(texts))  # wrong dim
+    index, report = add_folder(repo, settings, emb)
+    assert report.pending > 0 and "run `ken reindex`" in (report.embedding_error or "")
+    assert not index.meta.embedding_complete
+    monkeypatch.setattr(emb, "embed_documents", lambda texts: original(texts)[:-1])  # one vector short
+    _, report = add_folder(repo, settings, emb)
+    assert report.pending > 0 and "vectors for" in (report.embedding_error or "")
+
+
+def test_meta_marked_incomplete_before_first_flush(repo: Path, monkeypatch) -> None:
+    settings = load_settings(env={})
+    emb = fake(settings)
+    add_folder(repo, settings, emb)
+    (repo / "c.py").write_text("def gamma():\n    return 3\n", encoding="utf-8")
+    original_add = Index.add_chunks
+
+    def crash(self, chunks, vectors):
+        original_add(self, chunks, vectors)
+        raise RuntimeError("crash mid phase 1")
+
+    monkeypatch.setattr(Index, "add_chunks", crash)
+    with pytest.raises(RuntimeError):
+        add_folder(repo, settings, emb)
+    assert not Index.open(repo, settings).meta.embedding_complete
+
+
+def test_reindex_outside_project_refuses(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(app, ["reindex"])
+    assert result.exit_code != 0 and "ken add ." in result.exception.fix
+    assert not (tmp_path / ".ken").exists()
+
+
+def test_legacy_files_json_migrated(repo: Path) -> None:
+    settings = load_settings(env={})
+    add_folder(repo, settings, fake(settings))
+    inner = ken_dir(repo) / "index" / "files.json"
+    legacy = ken_dir(repo) / "files.json"
+    inner.replace(legacy)
+    _, report = add_folder(repo, settings, fake(settings))
+    assert inner.is_file() and not legacy.exists()
+    assert report.unchanged == 2 and not report.added

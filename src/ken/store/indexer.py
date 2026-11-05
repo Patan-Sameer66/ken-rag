@@ -106,9 +106,10 @@ def index_folder(
         embedded = embed_pending(index, embedder, embed_progress)
     except KenError as exc:  # rows + FTS are already usable; report and let the next run continue
         error = str(exc)
-    pending = index.count("vector IS NULL")
-    index.refresh()
-    index.update_meta(embedding_complete=pending == 0)
+    finally:  # even on Ctrl-C / unexpected errors the flag and FTS reflect what is on disk
+        pending = index.count("vector IS NULL")
+        index.refresh()
+        index.update_meta(embedding_complete=pending == 0)
     return dataclasses.replace(
         run.finish(time.perf_counter() - started), embedded=embedded, pending=pending, embedding_error=error
     )
@@ -126,10 +127,23 @@ def embed_pending(index: Index, embedder: Embedder, progress: EmbedProgressFn | 
         if attempted.issuperset(ids):
             raise KenError("Embedding did not persist; the index may be read-only.", "Run `ken reindex`.")
         attempted.update(ids)
-        index.set_vectors(ids, embedder.embed_documents(texts))
+        vectors = embedder.embed_documents(texts)
+        _check_vectors(vectors, len(ids), index.meta.dim)
+        index.set_vectors(ids, vectors)
         done += len(ids)
         if progress is not None:
             progress(done, total)
+
+
+def _check_vectors(vectors: list[list[float]], expected: int, dim: int) -> None:
+    if len(vectors) != expected:
+        raise KenError(f"Embedder returned {len(vectors)} vectors for {expected} chunks.")
+    bad = next((len(v) for v in vectors if len(v) != dim), None)
+    if bad is not None:
+        raise KenError(
+            f"Embedder returned {bad}-dim vectors but this index uses {dim}.",
+            "The embedding model changed; run `ken reindex`.",
+        )
 
 
 class _Run:
@@ -143,6 +157,7 @@ class _Run:
         self.deleted: list[str] = []
         self.kept: set[str] = set()  # transiently unreadable: keep what is indexed
         self.unchanged = self.skipped = self.written = 0
+        self.marked_incomplete = False
 
     def run(self) -> None:
         self.entries = self.index.files()
@@ -166,9 +181,7 @@ class _Run:
         self._flush()
         self._remove(sorted((set(self.entries) | orphans) - seen - self.kept))
         self.index.refresh()  # FTS covers the new rows before any embedding happens
-        self.index.update_meta(
-            indexed_at=time.time(), git_commit=repo_info(self.index.root).head, embedding_complete=False
-        )
+        self.index.update_meta(indexed_at=time.time(), git_commit=repo_info(self.index.root).head)
 
     def finish(self, seconds: float) -> AddReport:
         changed = [self.entries[r] for r in (*self.added, *self.modified) if r in self.entries]
@@ -195,6 +208,9 @@ class _Run:
     def _flush(self) -> None:
         if not self.batch.files:
             return
+        if not self.marked_incomplete:  # before the first NULL-vector row lands on disk
+            self.index.update_meta(embedding_complete=False)
+            self.marked_incomplete = True
         chunks: list[Chunk] = [c for _, chunked in self.batch.files for c in chunked.chunks]
         paths = [source.rel_path for source, _ in self.batch.files]
         for rel in paths:  # checkpoint-before: a crash below leaves these files "unknown" -> re-indexed

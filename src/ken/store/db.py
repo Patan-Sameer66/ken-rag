@@ -28,7 +28,7 @@ from ken.config import Settings
 from ken.errors import EmbedderMismatch, IndexLocked, KenError, NoIndex, SchemaMismatch
 from ken.models.profiles import get_profile, profile_hash
 from ken.paths import ken_dir
-from ken.store.meta import FileEntry, Meta, read_files, read_meta, write_files, write_meta
+from ken.store.meta import FILES_NAME, FileEntry, Meta, read_files, read_meta, write_files, write_meta
 from ken.store.schema import SCHEMA_VERSION, TABLE_NAME, chunk_rows, chunk_schema
 
 LOCK_NAME = "write.lock"
@@ -61,6 +61,7 @@ class Index:
         self.meta = meta
         self.persist_meta = persist_meta  # False while a reindex builds a not-yet-active index
         self.directory = ken_dir(root) / meta.active_index
+        _migrate_legacy_files_json(root, self.directory)
         self._db = lancedb.connect(self.directory, read_consistency_interval=timedelta(0))
         self._table: lancedb.table.Table | None = None
 
@@ -127,13 +128,17 @@ class Index:
 
     def reopen_if_switched(self) -> bool:
         """Long-lived readers call this before queries: follow a reindex switch to the new dir."""
-        current = read_meta(self.root)
+        try:
+            current = read_meta(self.root)
+        except (OSError, KenError):  # momentarily unreadable (Windows replace window): keep serving
+            return False
         if current is None:
             raise NoIndex(f"The ken index at {self.root} was removed.")
         if current.active_index == self.meta.active_index:
             self.meta = current
             return False
-        self.__init__(self.root, current)  # type: ignore[misc]
+        fresh = Index(self.root, current)  # only swap in once the new connection exists
+        self.meta, self.directory, self._db, self._table = fresh.meta, fresh.directory, fresh._db, None
         return True
 
     @contextmanager
@@ -187,8 +192,12 @@ class Index:
             [pa.field("chunk_id", pa.string(), nullable=False), chunk_schema(self.meta.dim).field("vector")]
         )
         columns = {"chunk_id": list(chunk_ids), "vector": [list(v) for v in vectors]}
-        update = pa.Table.from_pydict(columns, schema=schema)
-        self.table.merge_insert("chunk_id").when_matched_update_all().execute(update)
+        try:
+            update = pa.Table.from_pydict(columns, schema=schema)
+            self.table.merge_insert("chunk_id").when_matched_update_all().execute(update)
+        except (pa.ArrowException, OSError, RuntimeError, ValueError, TypeError) as exc:
+            fix = "Run `ken add .` again; if it persists, `ken reindex`."
+            raise KenError(f"Could not store embeddings: {exc}", fix) from exc
 
     def pending(self, limit: int) -> tuple[list[str], list[str]]:
         """(chunk_ids, embed_texts) of rows still waiting for a vector."""
@@ -214,16 +223,35 @@ def remove_stale_index_dirs(root: Path, active: str) -> list[str]:
     left: list[str] = []
     cutoff = time.time() - VERSION_RETENTION.total_seconds()
     for candidate in ken_dir(root).glob("index*"):
-        if candidate.name == active or not candidate.is_dir():
+        if candidate.name == active or not candidate.is_dir() or candidate.name.endswith(".dead"):
             continue
         if _last_modified(candidate) > cutoff:
             left.append(candidate.name)
             continue
-        try:
-            shutil.rmtree(candidate)
-        except OSError:  # e.g. a running `ken mcp` still has the old table open on Windows
+        doomed = candidate.with_name(f"{candidate.name}.dead")
+        try:  # rename first: it fails as a whole if any file is open, so a live dir is never half-deleted
+            candidate.rename(doomed)
+        except OSError:
             left.append(candidate.name)
+            continue
+        shutil.rmtree(doomed, ignore_errors=True)
+    for leftover in ken_dir(root).glob("index*.dead"):  # finish earlier interrupted deletes
+        shutil.rmtree(leftover, ignore_errors=True)
     return left
+
+
+def _migrate_legacy_files_json(root: Path, directory: Path) -> None:
+    """Pre-P4b indexes kept files.json at `.ken/`; it now lives in the index dir."""
+    legacy = ken_dir(root) / FILES_NAME
+    if not legacy.is_file():
+        return
+    try:
+        if (directory / FILES_NAME).exists():
+            legacy.unlink()
+        elif directory.is_dir():
+            os.replace(legacy, directory / FILES_NAME)
+    except OSError:
+        pass  # a later open retries; worst case the index re-chunks (vectors come from the cache)
 
 
 def _last_modified(directory: Path) -> float:

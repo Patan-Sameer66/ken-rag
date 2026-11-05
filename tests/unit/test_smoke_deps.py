@@ -74,3 +74,25 @@ def test_lancedb_fts_nullable_vector_merge_insert(tmp_path: Path) -> None:
     hits = table.search([1.0, 0.0, 0.0, 0.0]).where("vector IS NOT NULL", prefilter=True).limit(10).to_list()
     assert [h["chunk_id"] for h in hits] == ["a"]
     assert table.count_rows() == 2
+
+
+def test_child_nodes_outlive_temporary_parent() -> None:
+    """tree-sitter 0.26.0 frees child nodes with their temporary parent (access violation on Windows).
+
+    Guards the `tree-sitter==0.25.2` pin: run in a subprocess so a native crash fails the test, not pytest.
+    """
+    import subprocess
+    import sys
+
+    code = (
+        "import gc, tree_sitter as ts, tree_sitter_python as tp\n"
+        "src = b''.join(b'def f%d():\\n    return %d\\n\\n' % (i, i) for i in range(60))\n"
+        "for _ in range(30):\n"
+        "    t = ts.Parser(ts.Language(tp.language())).parse(src)\n"
+        "    kids = t.root_node.named_children\n"
+        "    gc.collect()\n"
+        "    assert all(k.child_by_field_name('body').start_point.row >= 0 for k in kids)\n"
+        "print('ok')\n"
+    )
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
+    assert result.returncode == 0 and "ok" in result.stdout, result.stderr[-500:]

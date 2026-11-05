@@ -4,9 +4,9 @@
 > Run `git status` first; recover any uncommitted work before new tasks. Update this file in the same commit as every task.
 
 ## Current
-- **Phase:** P0-P4a done on main. Next: **P4b progressive embedding, cache wiring, reindex**.
-- **Last finished task:** P4b progressive + reindex (423 tests); review running.
-- **Next task:** apply P4b review findings, tag `phase-4b-done`, then P5 hybrid search.
+- **Phase:** P0-P4b done on main. Next: **P5 hybrid search + `ken search`**.
+- **Last finished task:** P4b + review fixes + tree-sitter pin (428 tests).
+- **Next task:** P5.1 `search/query.py` (identifier detection -> weights) using `ken.chunk.identifiers`.
   - User priority: build the complete v1 first; real runtime testing later.
   - Embedder model not pulled yet (`ollama pull nomic-embed-text`) - user will do it or ask before P4.
 - **Blockers / notes:** Ollama installed but not running (`ollama serve`). `uv` network calls need `UV_SYSTEM_CERTS=1`. No `gh` CLI (local git only). Docker image `docker/Dockerfile.clean` written but not built yet (built in P12a).
@@ -23,7 +23,7 @@
 | P3a | Code chunking | P1, P2 | done | phase-3a-done |
 | P3b | Prose, headers, identifiers, secrets | P3a | done | phase-3b-done |
 | P4a | Store + sync incremental index | P3b | done | phase-4a-done |
-| P4b | Progressive embed, cache, reindex | P4a | todo | |
+| P4b | Progressive embed, cache, reindex | P4a | done | phase-4b-done |
 | P5 | Hybrid search + `ken search` | P4b | todo | |
 | P6a | Eval harness | P5 | todo | |
 | P6b | Dataset + run + DECISION (gate, HUMAN) | P6a | todo | |
@@ -62,10 +62,14 @@
 - Security review #2 (verification): items 2–12 verified; HIGH ReDoS bypass reopened (`"**/" + "*a*/"*8 + "**"` passed per-segment caps, 80 s/match). Fixed: also ≤6 `*` per line and ≤4 wildcard-bearing segments per line (exhaustive probe of all patterns within caps: worst ~4 ms on 40-deep paths). Remaining open, all ≤ MEDIUM: PDF wall-clock timeout; git repo-local config not neutralised beyond fsmonitor (LOW); extra_deny lowercasing alters `[A-Z]` classes (LOW); tokens > 255 chars only partly spanned (LOW).
 - Security review #3 (focused, interrupted by pause): found `*a*/*a*/*a*/` (L^3 on 255-char names). Fixed in `c1646f8`: ≤1 multi-star segment per line + per-ignore-file 2 s cumulative match budget (`BudgetedSpec`; disabling only re-includes repo files, built-in deny list never budgeted). No CRITICAL/HIGH open → tagged per user rule. **Deferred to P12b security pass:** PDF wall-clock timeout, git repo-local config neutralisation, extra_deny `[A-Z]` lowercasing, >255-char token spans.
 
-### P4b (in review)
+### P4b (done)
 - Progressive: phase 1 = rows (vector NULL) + FTS + files.json; phase 2 = `embed_pending` (batches of 256, `Index.pending` + `Index.set_vectors` via partial-column `merge_insert`). Ollama errors in phase 2 -> `AddReport.pending/embedding_error`, keyword search still works, next `ken add` resumes. `meta.embedding_complete` tracks it; `ken status` shows %.
 - `files.json` moved into each index dir (`.ken/<active_index>/files.json`) so reindex switches with one meta.json write.
 - `ken reindex` (`store/reindex.py`): builds `.ken/index-<ts>-<pid>/` (`activate=False`), switches via `Index.activate()`; failure deletes the new dir and keeps the old index live. Old dirs are kept for `VERSION_RETENTION` (5 min) because Windows did NOT lock lance files and a reader crashed when the old dir vanished; long-lived readers must call `Index.reopen_if_switched()` (**P7 MCP: call it before every tool call**).
+- Review (python-reviewer) -> 2 HIGH, 4 MEDIUM, all fixed: `embedding_complete=False` written before first flush; vector count/dim checked + merge errors -> KenError, refresh/meta in `finally`; rename-probe before deleting old dirs (`.dead` suffix); hardened `reopen_if_switched`; legacy `.ken/files.json` migrated; `ken reindex` outside a project -> NoIndex.
+- **tree-sitter 0.26.0 bug found**: child Node objects die with a temporary parent -> native access violation (hit while chunking `src/ken/store/db.py`). Pinned `tree-sitter==0.25.2`; smoke test `test_child_nodes_outlive_temporary_parent` guards it. Also `_text()` slices source bytes by offset instead of `Node.text`.
+- Review (python-reviewer) -> 2 HIGH, 4 MEDIUM, all fixed: `embedding_complete=False` written before first flush; vector count/dim checked + merge errors -> KenError, refresh/meta in `finally`; rename-probe before deleting old dirs (`.dead` suffix); hardened `reopen_if_switched`; legacy `.ken/files.json` migrated; `ken reindex` outside a project -> NoIndex.
+- **tree-sitter 0.26.0 bug found**: child Node objects die with a temporary parent -> native access violation (hit while chunking `src/ken/store/db.py`). Pinned `tree-sitter==0.25.2`; smoke test `test_child_nodes_outlive_temporary_parent` guards it. Also `_text()` slices source bytes by offset instead of `Node.text`.
 - Deferred (P13 perf): process-pool overlap of parse/chunk with embedding — phase 1 on 57 files takes ~0.6 s, embedding dominates and is already concurrent over HTTP.
 
 ### P4a (done)
@@ -102,6 +106,10 @@
 - 2026-11-04 (P0): per-language tree-sitter wheels instead of language-pack (it downloads grammars at runtime).
 - 2026-11-04 (P0) LanceDB 0.41 probe: native FTS (`use_tantivy=False`) also matches rows added after index build (flat search on unindexed part) → refresh is perf-only, not correctness; nullable `vector` + `where("vector IS NOT NULL", prefilter=True)` works; `merge_insert("chunk_id")` works; each write adds a version → cleanup needed.
 - 2026-11-04 (P0): `uv` needs `UV_SYSTEM_CERTS=1` on this host (TLS interception).
+
+- 2026-11-05 (P4b): tree-sitter pinned to 0.25.2 (0.26.0 node-lifetime crash).
+
+- 2026-11-05 (P4b): tree-sitter pinned to 0.25.2 (0.26.0 node-lifetime crash).
 
 ## Change log (plan mutations)
 - 2026-11-05 (P4a): INTERFACES Store section rewritten to the real API (`add_folder`, module `write_lock`).
