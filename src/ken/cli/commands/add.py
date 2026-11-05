@@ -1,12 +1,14 @@
-"""`ken add` — incremental, git-aware indexing."""
+"""`ken add` — incremental, git-aware, progressive indexing."""
 
 from __future__ import annotations
 
 import sys
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import typer
-from rich.progress import Progress, SpinnerColumn, TextColumn, TimeElapsedColumn
+from rich.progress import BarColumn, MofNCompleteColumn, Progress, SpinnerColumn, TextColumn, TimeElapsedColumn
 
 from ken import log
 from ken.cli.format import plural
@@ -29,42 +31,69 @@ def add(
     target = path.resolve()
     if not target.is_dir():
         raise KenError(f"{path} is not a directory.", "Pass a folder, e.g. `ken add .`.")
-    out = log.console()
     existing = find_project_root(target)
     root = existing or target
     if existing is not None and existing != target:
-        out.print(f"[yellow]{target} is inside the index at {existing}; updating that index.[/]")
+        log.console().print(f"[yellow]{target} is inside the index at {existing}; updating that index.[/]")
     settings = load_settings(root)
+    with embedding_session(root, settings) as embedder, progress_ui() as (on_file, on_embed, pause):
+
+        def before(index: Index) -> None:
+            with pause():  # the .gitignore prompt needs a clean terminal
+                _offer_gitignore(index)
+
+        _, report = add_folder(
+            root, settings, embedder, progress=on_file, embed_progress=on_embed, before_index=before
+        )
+    print_report(report, embedder)
+
+
+@contextmanager
+def embedding_session(root: Path, settings: Settings) -> Iterator[CachedEmbedder]:
+    """Configured embedder wrapped in the project's embedding cache; closed on exit."""
     with EmbeddingCache.for_project(root) as cache:
         inner = create_embedder(settings)
         try:
-            embedder = CachedEmbedder(inner, cache)
-            report = _run_with_progress(root, settings, embedder)
+            yield CachedEmbedder(inner, cache)
         finally:
             getattr(inner, "close", lambda: None)()
-    _print_report(report, embedder)
 
 
-def _run_with_progress(root: Path, settings: Settings, embedder: CachedEmbedder) -> AddReport:
-    counts = {"seen": 0}
-    columns = (SpinnerColumn(), TextColumn("{task.description}"), TimeElapsedColumn())
+@contextmanager
+def progress_ui() -> Iterator[tuple[Callable[[str, str], None], Callable[[int, int], None], Callable]]:
+    """(per-file callback, embedding callback, pause context) driving one transient Rich display."""
+    columns = (
+        SpinnerColumn(),
+        TextColumn("{task.description}"),
+        BarColumn(),
+        MofNCompleteColumn(),
+        TimeElapsedColumn(),
+    )
     with Progress(*columns, console=log.console(), transient=True) as progress:
-        task = progress.add_task("Scanning…", total=None)
+        scan = progress.add_task("Scanning…", total=None)
+        embed = progress.add_task("Embedding", total=None, visible=False)
+        seen = {"n": 0}
 
         def on_file(rel_path: str, status: str) -> None:
-            counts["seen"] += 1
-            progress.update(task, description=f"[{counts['seen']}] {status}: {rel_path}")
+            seen["n"] += 1
+            progress.update(scan, description=f"[{seen['n']}] {status}: {rel_path}")
 
-        def before(index: Index) -> None:
-            progress.stop()  # the .gitignore prompt needs a clean terminal
-            _offer_gitignore(index)
-            progress.start()
+        def on_embed(done: int, total: int) -> None:
+            progress.update(scan, visible=False)
+            progress.update(embed, visible=True, completed=done, total=total)
 
-        _, report = add_folder(root, settings, embedder, progress=on_file, before_index=before)
-        return report
+        @contextmanager
+        def pause() -> Iterator[None]:
+            progress.stop()
+            try:
+                yield
+            finally:
+                progress.start()
+
+        yield on_file, on_embed, pause
 
 
-def _print_report(report: AddReport, embedder: CachedEmbedder) -> None:
+def print_report(report: AddReport, embedder: CachedEmbedder) -> None:
     out = log.console()
     changed = len(report.added) + len(report.modified)
     out.print(
@@ -73,6 +102,11 @@ def _print_report(report: AddReport, embedder: CachedEmbedder) -> None:
         f"{report.unchanged} unchanged) -> {plural(report.chunks_written, 'chunk')} in {report.seconds:.1f}s"
         f"  [dim](embedded {embedder.misses}, reused {embedder.hits} from cache)[/]"
     )
+    if report.pending:
+        out.print(
+            f"[yellow]{plural(report.pending, 'chunk')} not embedded yet[/] ({report.embedding_error}). "
+            "Keyword search works now; run `ken add .` again to finish semantic search."
+        )
     if report.fallback_files:
         windowed = plural(len(report.fallback_files), "file")
         out.print(f"[yellow]{windowed} used line-window chunking[/] (see `ken status`)")
@@ -80,7 +114,7 @@ def _print_report(report: AddReport, embedder: CachedEmbedder) -> None:
         out.print(f"[yellow]warning:[/] {warning}")
     if len(report.warnings) > MAX_LISTED:
         out.print(f"[yellow]… {len(report.warnings) - MAX_LISTED} more warnings in `ken status`[/]")
-    if changed == 0 and not report.deleted:
+    if changed == 0 and not report.deleted and not report.embedded:
         out.print("[dim]Index is up to date.[/]")
     out.print('Try: ken search "what you are looking for"')
 
