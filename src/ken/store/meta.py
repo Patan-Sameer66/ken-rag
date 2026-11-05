@@ -1,0 +1,124 @@
+"""`.ken/meta.json` (index identity) and `.ken/files.json` (per-file tracking), written atomically."""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+import os
+import time
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from ken.errors import KenError, SchemaMismatch
+from ken.paths import INDEX_MARKER, ken_dir
+from ken.store.schema import SCHEMA_VERSION
+
+FILES_NAME = "files.json"
+_REPLACE_RETRIES = 10
+_REPLACE_BACKOFF_S = 0.05
+
+
+@dataclass(frozen=True)
+class Meta:
+    schema_version: int
+    embedder: str
+    backend: str
+    profile_hash: str
+    dim: int
+    active_index: str
+    embedding_complete: bool
+    created_at: float
+    indexed_at: float | None = None
+    git_commit: str | None = None
+    ken_version: str = ""
+    gitignore_offered: bool = False
+
+
+@dataclass(frozen=True)
+class FileEntry:
+    rel_path: str
+    content_hash: str
+    mtime: float
+    kind: str
+    language: str | None
+    chunk_ids: tuple[str, ...]
+    used_fallback: bool
+    warnings: tuple[str, ...]
+    indexed_at: float
+
+    @property
+    def chunk_count(self) -> int:
+        return len(self.chunk_ids)
+
+
+def meta_path(root: Path) -> Path:
+    return ken_dir(root) / INDEX_MARKER
+
+
+def read_meta(root: Path) -> Meta | None:
+    raw = _read_json(meta_path(root))
+    if raw is None:
+        return None
+    if raw.get("schema_version") != SCHEMA_VERSION:
+        raise SchemaMismatch(
+            f"Index schema v{raw.get('schema_version')} found; this ken uses v{SCHEMA_VERSION}."
+        )
+    known = {f.name for f in dataclasses.fields(Meta)}
+    try:
+        return Meta(**{k: v for k, v in raw.items() if k in known})
+    except TypeError as exc:
+        raise SchemaMismatch(f"Index metadata is incomplete: {exc}") from exc
+
+
+def write_meta(root: Path, meta: Meta) -> None:
+    write_json_atomic(meta_path(root), dataclasses.asdict(meta))
+
+
+def read_files(root: Path) -> dict[str, FileEntry]:
+    raw = _read_json(ken_dir(root) / FILES_NAME) or {}
+    entries: dict[str, FileEntry] = {}
+    for rel_path, data in raw.get("files", {}).items():
+        try:
+            entries[rel_path] = FileEntry(
+                **{**data, "chunk_ids": tuple(data["chunk_ids"]), "warnings": tuple(data.get("warnings", ()))}
+            )
+        except (TypeError, KeyError):
+            continue  # unreadable entry -> file is simply re-indexed
+    return entries
+
+
+def write_files(root: Path, entries: Mapping[str, FileEntry]) -> None:
+    payload = {"version": 1, "files": {k: dataclasses.asdict(v) for k, v in sorted(entries.items())}}
+    write_json_atomic(ken_dir(root) / FILES_NAME, payload)
+
+
+def write_json_atomic(path: Path, data: Any) -> None:
+    """tmp file + os.replace; retries because Windows refuses to replace a file a reader has open."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
+    for attempt in range(_REPLACE_RETRIES):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if attempt == _REPLACE_RETRIES - 1:
+                tmp.unlink(missing_ok=True)
+                raise KenError(f"Could not update {path.name}: file is in use.", "Retry in a moment.") from None
+            time.sleep(_REPLACE_BACKOFF_S * (attempt + 1))
+
+
+def _read_json(path: Path) -> dict[str, Any] | None:
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise KenError(f"Cannot read {path}: {exc}") from exc
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise SchemaMismatch(f"{path.name} is corrupt ({exc}).") from exc
+    return data if isinstance(data, dict) else None
