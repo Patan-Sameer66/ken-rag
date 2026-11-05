@@ -31,6 +31,8 @@ DEFAULT_INDEX_DIR = "index"
 DEFAULT_LOCK_TIMEOUT_S = 5.0
 _DELETE_BATCH = 200
 _FTS_COLUMN = "search_text"
+# Old table versions are deleted only after this long: readers (e.g. `ken mcp`) may still be on one.
+VERSION_RETENTION = timedelta(minutes=5)
 
 
 class Index:
@@ -38,7 +40,7 @@ class Index:
         self.root = root
         self.meta = meta
         self._db = lancedb.connect(ken_dir(root) / meta.active_index, read_consistency_interval=timedelta(0))
-        self._table = self._db.open_table(TABLE_NAME) if TABLE_NAME in self._db.table_names() else None
+        self._table: lancedb.table.Table | None = None
 
     # -- lifecycle ----------------------------------------------------------------------------
 
@@ -126,10 +128,10 @@ class Index:
             return
         if not any(_FTS_COLUMN in idx.columns for idx in table.list_indices()):
             table.create_index(_FTS_COLUMN, config=FTS(), replace=True)
-        table.optimize(cleanup_older_than=timedelta(0))
+        table.optimize(cleanup_older_than=VERSION_RETENTION)
 
     def _ensure_table(self) -> lancedb.table.Table:
-        if self._table is None:
+        if self._table is None:  # exist_ok: opens the table when it is already there
             self._table = self._db.create_table(TABLE_NAME, schema=chunk_schema(self.meta.dim), exist_ok=True)
         return self._table
 
