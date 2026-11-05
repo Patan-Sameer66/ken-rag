@@ -130,3 +130,11 @@ def test_guard_rejects_traversal_and_secrets(repo: Path) -> None:
     assert not guard.path_allowed("../outside.py")
     assert not guard.path_allowed(".env")
     assert not guard.path_allowed(".git/config")
+
+
+def test_oversized_filters_rejected(repo: Path, make_service) -> None:
+    service = make_service(repo)
+    with pytest.raises(KenError, match="too long"):
+        service.search("retry", path_glob="a" * 500)
+    with pytest.raises(KenError, match="wildcards"):
+        service.search("retry", path_glob="*?" * 10)

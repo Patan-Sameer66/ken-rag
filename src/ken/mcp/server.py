@@ -18,7 +18,7 @@ from ken import __version__
 from ken.errors import KenError
 from ken.log import get_logger
 from ken.mcp import descriptions as d
-from ken.mcp.service import MAX_K, KenService, ToolOutput
+from ken.mcp.service import MAX_FILTER_CHARS, MAX_K, MAX_QUERY_CHARS, KenService, ToolOutput
 
 SERVER_NAME = "ken"
 SymbolType = Literal["function", "method", "class", "module", "doc"]
@@ -32,17 +32,17 @@ def build_server(service: KenService) -> MCPServer:
 
     @server.tool(name="ken_search", description=d.SEARCH, annotations=_READ_ONLY, structured_output=False)
     def ken_search(
-        query: Annotated[str, Field(description=d.SEARCH_QUERY)],
+        query: Annotated[str, Field(description=d.SEARCH_QUERY, max_length=MAX_QUERY_CHARS)],
         k: Annotated[int, Field(description=d.SEARCH_K, ge=1, le=MAX_K)] = 5,
-        lang: Annotated[str | None, Field(description=d.SEARCH_LANG)] = None,
-        path_glob: Annotated[str | None, Field(description=d.SEARCH_PATH)] = None,
+        lang: Annotated[str | None, Field(description=d.SEARCH_LANG, max_length=MAX_FILTER_CHARS)] = None,
+        path_glob: Annotated[str | None, Field(description=d.SEARCH_PATH, max_length=MAX_FILTER_CHARS)] = None,
         symbol_type: Annotated[SymbolType | None, Field(description=d.SEARCH_TYPE)] = None,
     ) -> CallToolResult:
         return _call(lambda: service.search(query, k, lang, path_glob, symbol_type))
 
     @server.tool(name="ken_find_symbol", description=d.FIND_SYMBOL, annotations=_READ_ONLY, structured_output=False)
     def ken_find_symbol(
-        name: Annotated[str, Field(description=d.FIND_SYMBOL_NAME)],
+        name: Annotated[str, Field(description=d.FIND_SYMBOL_NAME, max_length=MAX_QUERY_CHARS)],
         symbol_type: Annotated[DefinitionType | None, Field(description=d.FIND_SYMBOL_TYPE)] = None,
     ) -> CallToolResult:
         return _call(lambda: service.find_symbol(name, symbol_type))

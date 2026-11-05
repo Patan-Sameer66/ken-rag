@@ -18,6 +18,8 @@ from ken.store.db import Index, write_lock
 from ken.store.indexer import index_folder
 
 LOCK_WAIT_S = 0.0  # readers never wait for a writer
+REFRESH_FAILED = "auto-refresh failed; ask the user to run `ken add .` (details: `ken --debug mcp` log)."
+EMBED_FAILED = "changed files are indexed for keyword search only until embedding works (`ken add .`)."
 _log = get_logger("mcp.freshness")
 
 
@@ -59,12 +61,15 @@ def refresh(index: Index, settings: Settings, embedder: Embedder | None, max_fil
     started = time.perf_counter()
     try:
         with write_lock(index.root, timeout_s=LOCK_WAIT_S):
+            index.reopen_if_switched()  # a `ken reindex` may have switched dirs before we got the lock
             report = index_folder(index, settings, embedder)
     except IndexLocked:
         return RefreshOutcome(stale=stale.count, locked=True)
-    except KenError as exc:
+    except KenError as exc:  # details stay in the debug log: messages may carry absolute paths
         _log.warning("auto-refresh failed: %s", exc.message)
-        return RefreshOutcome(stale=stale.count, error=exc.message)
+        return RefreshOutcome(stale=stale.count, error=REFRESH_FAILED)
     refreshed = len(report.added) + len(report.modified) + len(report.deleted)
     _log.debug("auto-refresh: %d files in %.2fs", refreshed, time.perf_counter() - started)
-    return RefreshOutcome(stale=0, refreshed=refreshed, error=report.embedding_error)
+    if report.embedding_error:
+        _log.warning("auto-refresh embedding failed: %s", report.embedding_error)
+    return RefreshOutcome(stale=0, refreshed=refreshed, error=EMBED_FAILED if report.embedding_error else None)

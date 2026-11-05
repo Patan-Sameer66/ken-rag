@@ -32,6 +32,8 @@ from ken.store.db import Index, expected_profile_hash
 MAX_K = 20
 MAX_SYMBOLS = 20
 MAX_QUERY_CHARS = 2000
+MAX_FILTER_CHARS = 200  # lang / path_glob: fnmatch compiles a regex per call
+MAX_FILTER_WILDCARDS = 8
 STALE_CHECK_INTERVAL_S = 2.0  # at most one disk scan per this many seconds (agents call in bursts)
 SEARCH_TYPES = ("function", "method", "class", "module", "doc")
 NO_INDEX_FIX = "Ask the user to run `ken add .` in the project folder, then retry."
@@ -214,9 +216,9 @@ class KenService:
         writer = embedder if allow_write and self._auto_refresh_on(settings) else None  # None = report only
         try:
             outcome = refresh(index, settings, writer, settings.mcp.auto_refresh_max_files)
-        except (OSError, KenError) as exc:  # a failed check must never fail the search itself
+        except (OSError, ValueError, RuntimeError, KenError) as exc:  # a failed check never fails the search
             _log.warning("stale check failed: %s", exc)
-            outcome = RefreshOutcome(stale=self._last_outcome.stale, error=f"stale check failed: {exc}")
+            outcome = RefreshOutcome(stale=self._last_outcome.stale, error="could not check for changed files.")
         self._last_check = time.monotonic()
         self._last_outcome = outcome
         self._guard = None  # ignore files may have changed too
@@ -237,6 +239,8 @@ def _clean_query(query: str) -> str:
 
 def _opt(value: str | None) -> str | None:
     text = (value or "").strip()
+    if len(text) > MAX_FILTER_CHARS or text.count("*") + text.count("?") + text.count("[") > MAX_FILTER_WILDCARDS:
+        raise KenError("Filter is too long or has too many wildcards.", "Use a short glob like 'src/api/**'.")
     return text or None
 
 

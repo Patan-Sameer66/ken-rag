@@ -4,14 +4,15 @@
 > Run `git status` first; recover any uncommitted work before new tasks. Update this file in the same commit as every task.
 
 ## Current
-- **Phase:** P0-P6a done; P6b deferred (HUMAN-GATE). Next: **P7 `ken mcp`**, then P8, P10, P9, P11.
-- **Last finished task:** P7.1-7.7 `ken mcp` implemented + tests (469 tests).
-- **Next task:** P7 security review (security-reviewer), then HUMAN-GATE (Claude Code tool-choice check).
+- **Phase:** P0-P6a done; P6b deferred (HUMAN-GATE); P7 built, waiting on its HUMAN-GATE. Next: **P8**, then P10, P9, P11.
+- **Last finished task:** P7 `ken mcp` + security review fixes (477 tests).
+- **Next task:** P8.1 `answer/context.py` (small-to-big expansion, token budget). P7 tag after user's HUMAN-GATE.
   - User priority: build the complete v1 first; real runtime testing later.
   - Embedder model not pulled yet (`ollama pull nomic-embed-text`) - user will do it or ask before P4.
 - **Blockers / notes:** Ollama installed but not running (`ollama serve`). `uv` network calls need `UV_SYSTEM_CERTS=1`. No `gh` CLI (local git only). Docker image `docker/Dockerfile.clean` written but not built yet (built in P12a).
 
 ## Waiting on user (HUMAN-GATE)
+- P7: in a real indexed repo run `claude mcp add ken -- ken mcp`, ask Claude Code 5 conceptual questions (e.g. 'where is X handled'), record here how many times it chose `ken_search` (target >= 4/5; else iterate `src/ken/mcp/descriptions.py`). Needs an embedder pulled (`ollama pull nomic-embed-text`) + `ken add .`, otherwise ken_search runs keyword-only. Then tag `phase-7-done`.
 - P6b: verify `eval/datasets/ken-self.yaml` expectations; pull embedders; run the full eval (commands in P6b notes). Build continues meanwhile (user: complete build first, runtime testing later).
 
 ## Phases
@@ -27,7 +28,7 @@
 | P5 | Hybrid search + `ken search` | P4b | done | phase-5-done |
 | P6a | Eval harness | P5 | done | phase-6a-done |
 | P6b | Dataset + run + DECISION (gate, HUMAN) | P6a | waiting on user (deferred) | |
-| P7 | `ken mcp` (HUMAN check at end) | P6b | todo | |
+| P7 | `ken mcp` (HUMAN check at end) | P6b | built, waiting on user (HUMAN-GATE) | |
 | P8 | Context builder + reranker | P6b | todo | |
 | P9 | `ken ask` | P8 | todo | |
 | P10 | `ken setup` + `ken model` | P6b | todo | |
@@ -62,11 +63,12 @@
 - Security review #2 (verification): items 2–12 verified; HIGH ReDoS bypass reopened (`"**/" + "*a*/"*8 + "**"` passed per-segment caps, 80 s/match). Fixed: also ≤6 `*` per line and ≤4 wildcard-bearing segments per line (exhaustive probe of all patterns within caps: worst ~4 ms on 40-deep paths). Remaining open, all ≤ MEDIUM: PDF wall-clock timeout; git repo-local config not neutralised beyond fsmonitor (LOW); extra_deny lowercasing alters `[A-Z]` classes (LOW); tokens > 255 chars only partly spanned (LOW).
 - Security review #3 (focused, interrupted by pause): found `*a*/*a*/*a*/` (L^3 on 255-char names). Fixed in `c1646f8`: ≤1 multi-star segment per line + per-ignore-file 2 s cumulative match budget (`BudgetedSpec`; disabling only re-includes repo files, built-in deny list never budgeted). No CRITICAL/HIGH open → tagged per user rule. **Deferred to P12b security pass:** PDF wall-clock timeout, git repo-local config neutralisation, extra_deny `[A-Z]` lowercasing, >255-char token spans.
 
-### P7 (in progress)
+### P7 (built; HUMAN-GATE open)
 - **mcp 2.3.0: FastMCP renamed `MCPServer` (`mcp.server.mcpserver`)**; `ToolError` -> `is_error` result; sync tools run in worker threads (service serializes with a lock). SDK stdio transport already diverts fd 1 to stderr while serving.
 - Modules: `mcp/service.py` (SDK-free tool logic, `KenService`), `mcp/server.py` (`build_server`, `serve`), `mcp/freshness.py` (mtime scan via new `ingest.walker.scan`; <= `auto_refresh_max_files` stale -> `index_folder` under `write_lock(timeout 0)`; locked -> serve + "index updating"), `mcp/guard.py` (serve-time re-check of ignore/deny rules + secret scan on snippets; withheld count noted), `mcp/render.py`, `mcp/descriptions.py` (agent-facing wording).
 - Index opened lazily and re-resolved every call (server started before `ken add .` recovers); `reopen_if_switched()` before every call. Embedder mismatch -> keyword-only + `ken reindex` note, no auto-refresh (would write wrong vector space). Stale scan throttled to 1 per 2 s.
 - Indexer change: unchanged-content files with a new mtime get their files.json mtime refreshed (otherwise touched files stay "stale" forever).
+- Security review (security-reviewer): 0 CRITICAL/HIGH, 4 MEDIUM, 5 LOW. Fixed: auto-refresh re-checks reindex switch inside the lock; refresh/stale errors returned as fixed strings (details only in debug log, no absolute paths); `lang`/`path_glob` capped (200 chars, 8 wildcards) + schema `max_length`; stale-check catch widened. **Open (deferred to P12b):** service lock held during refresh embedding (bounded by Ollama `timeout_s`); `ken_status` shows absolute root; guard scans trimmed snippet not full chunk; deleted-file chunks served until refresh; `find_symbol` MAX_SCAN crowding; hybrid fts debug log may include query text under --debug.
 - Tests: `tests/unit/mcp/` — service (fakes), in-process `mcp.Client`, real stdio subprocess (`tests/mcp_stdio_server.py`) incl. **noisy embedder writing to print() and raw fd 1 during auto-refresh -> protocol intact**, Ollama-down (find_symbol ok, search degraded).
 
 ### P6a (done)
