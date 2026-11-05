@@ -4,9 +4,9 @@
 > Run `git status` first; recover any uncommitted work before new tasks. Update this file in the same commit as every task.
 
 ## Current
-- **Phase:** P0-P2, P3a done on main. Next: **P3b prose/headers/identifiers/secrets + Chunk assembly**.
-- **Last finished task:** P3a code chunking (357 tests).
-- **Next task:** P3b.1 `chunk/prose.py`, then `chunk/assemble.py` (`chunk_file`).
+- **Phase:** P0-P3b done on main. Next: **P4a store + sync incremental index**.
+- **Last finished task:** P3b + RAG review fixes (391 tests).
+- **Next task:** P4a.1 `store/schema.py` (Arrow schema from `Chunk`, meta.json, files.json).
   - User priority: build the complete v1 first; real runtime testing later.
   - Embedder model not pulled yet (`ollama pull nomic-embed-text`) - user will do it or ask before P4.
 - **Blockers / notes:** Ollama installed but not running (`ollama serve`). `uv` network calls need `UV_SYSTEM_CERTS=1`. No `gh` CLI (local git only). Docker image `docker/Dockerfile.clean` written but not built yet (built in P12a).
@@ -21,7 +21,7 @@
 | P1 | Model layer + hardware | P0 | done | phase-1-done |
 | P2 | Ingest | P0 | done | phase-2-done |
 | P3a | Code chunking | P1, P2 | done | phase-3a-done |
-| P3b | Prose, headers, identifiers, secrets | P3a | todo | |
+| P3b | Prose, headers, identifiers, secrets | P3a | done | phase-3b-done |
 | P4a | Store + sync incremental index | P3b | todo | |
 | P4b | Progressive embed, cache, reindex | P4a | todo | |
 | P5 | Hybrid search + `ken search` | P4b | todo | |
@@ -62,6 +62,13 @@
 - Security review #2 (verification): items 2–12 verified; HIGH ReDoS bypass reopened (`"**/" + "*a*/"*8 + "**"` passed per-segment caps, 80 s/match). Fixed: also ≤6 `*` per line and ≤4 wildcard-bearing segments per line (exhaustive probe of all patterns within caps: worst ~4 ms on 40-deep paths). Remaining open, all ≤ MEDIUM: PDF wall-clock timeout; git repo-local config not neutralised beyond fsmonitor (LOW); extra_deny lowercasing alters `[A-Z]` classes (LOW); tokens > 255 chars only partly spanned (LOW).
 - Security review #3 (focused, interrupted by pause): found `*a*/*a*/*a*/` (L^3 on 255-char names). Fixed in `c1646f8`: ≤1 multi-star segment per line + per-ignore-file 2 s cumulative match budget (`BudgetedSpec`; disabling only re-includes repo files, built-in deny list never budgeted). No CRITICAL/HIGH open → tagged per user rule. **Deferred to P12b security pass:** PDF wall-clock timeout, git repo-local config neutralisation, extra_deny `[A-Z]` lowercasing, >255-char token spans.
 
+### P3b (done)
+- `chunk/prose.py` (headings -> paragraphs/fenced blocks -> sentences, packed under cap with ~12% overlap inside a section; heading opens a new chunk once current is >=25% full; oversized fences split by lines; `symbol_type="doc"`, `symbol_name` = section heading), `chunk/identifiers.py` (`search_text`), `chunk/context_header.py` (File / Symbol / Signature / relevant Imports; 80-token reserve), `chunk/assemble.py` (`chunk_file`).
+- Routing: code -> `chunk_code`; prose -> `prose_spans`; pdf -> prose + page mapping; notebook -> per cell by `# %% [code]` marker (code cells chunked as code with real line numbers).
+- Smoke on this repo: 90 files -> ~650 chunks, 0 fallback files; secret warnings for test fixtures + the plan's literal key header (expected).
+- RAG review (ecc:rag-pipeline-reviewer) -> 2 HIGH, 7 MEDIUM, all fixed with regression tests: module-header ranges never span other symbols; adjacent doc comments attach to the symbol below (per-language prefixes, `#include`/`#!` excluded); merges never swallow code and cap at 3 names; prose overlap can't exceed cap (separator tokens counted); oversized fences keep newlines; position-independent chunk ids + duplicates kept; split-part headers truncated to cap/4; import relevance handles `::`, dotted, Go blocks, rejects prose lines.
+- INTERFACES change: `chunk_file` returns `ChunkedFile` (warnings for `ken status`), chunk_id formula.
+
 ### P3a (done)
 - `chunk/types.py` (`Span` = chunker output, 1-based inclusive lines; `Definition` = extracted symbol, 0-based rows), `chunk/languages.py` (node specs for the 11 bundled grammars; `get_parser` is a per-process `lru_cache` -> spawn-safe), `chunk/treesitter.py`, `chunk/py_ast.py` (used when tree-sitter reports syntax errors), `chunk/window.py`, `chunk/code.py` (`chunk_code(text, language, cap_tokens, strategy=, first_line=)`).
 - Behaviour: one/more `module` spans for top-level code outside definitions; small classes kept whole; oversized classes split into header (fields; dropped when it is only the signature) + `method` spans with `parent_symbol`; oversized functions split into windows with `signature + docstring + "    ..."` prepended to parts 2..n; adjacent tiny (<=48 tok) siblings merged with `symbol_name = "a, b, c"` (P5 `find_symbol` must split on ", "); namespaces (`mod`, C++ `namespace`, TS `namespace`) -> `module` with children kept as functions; Go methods get receiver as parent; unsupported languages -> overlapping line windows with `is_fallback=True`; `strategy="window"` -> windows without fallback flag.
@@ -84,5 +91,6 @@
 - 2026-11-04 (P0): `uv` needs `UV_SYSTEM_CERTS=1` on this host (TLS interception).
 
 ## Change log (plan mutations)
+- 2026-11-05 (P3b): INTERFACES — `chunk_file -> ChunkedFile`, position-independent `chunk_id`, duplicates kept.
 - 2026-11-04 (P1): INTERFACES — `LLMSettings.min_num_ctx`, `OllamaRequestFailed`, `ModelNotPulled(fix=)`, `LLMBackend.num_ctx()`, `options` optional, `profile_hash(backend=)`, embedder `backend`/`close()`.
 - 2026-11-04 rev 2: adversarial review applied — split P3/P4/P6/P12/P13; added INTERFACES.md, HUMAN-GATEs, numeric P6 gate, LanceDB FTS refresh/merge_insert, Windows-safe reindex swap, MCP stdout safety, dirty-tree resume step.

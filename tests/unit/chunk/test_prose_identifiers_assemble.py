@@ -192,3 +192,49 @@ def test_cap_follows_embedder_window(model: str) -> None:
     result = chunk_file(source("w.py", f"def w():\n{body}\n"), settings(), profile)
     cap = min(800, int(profile.max_input_tokens * 0.8))
     assert all(estimate_tokens(c.text, "code") <= cap for c in result.chunks)
+
+
+# -- regressions from the P3b RAG review -----------------------------------------------------------
+
+
+def test_prose_overlap_never_exceeds_cap() -> None:
+    doc = "\n\n".join(("Short line here. " * 3) if i % 2 else ("Long paragraph text. " * 40) for i in range(30))
+    assert all(estimate_tokens(s.text) <= 150 for s in prose_spans(doc, 150, overlap=0.15))
+
+
+def test_oversized_fence_keeps_newlines() -> None:
+    code = "\n".join(f"line_{i} = value_{i}.attr!" for i in range(300))
+    spans = prose_spans(f"# Code\n\n```python\n{code}\n```\n", 200)
+    assert len(spans) > 1
+    assert all("\n" in s.text for s in spans)
+    assert any("line_150 = value_150.attr!\nline_151" in s.text for s in spans)
+
+
+def test_chunk_ids_survive_insertion_and_duplicates_kept() -> None:
+    body = "def keep():\n    return 'stable'\n" + "    x = 1\n" * 0
+    before = chunk_file(source("m.py", "import os\n\n\n" + body), settings(), PROFILE).chunks
+    after = chunk_file(source("m.py", "import os\nimport sys\n\n\n" + body), settings(), PROFILE).chunks
+    keep_before = next(c for c in before if c.symbol_name == "keep")
+    keep_after = next(c for c in after if c.symbol_name == "keep")
+    assert keep_before.chunk_hash == keep_after.chunk_hash and keep_before.chunk_id == keep_after.chunk_id
+    twin = "def twin():\n    return 1\n" + "    # pad\n" * 0
+    big = "\n\n\n".join([twin.replace("return 1", "return 1  # " + "x" * 300)] * 2)
+    copies = [c for c in chunk_file(source("t.py", big), settings(), PROFILE).chunks if c.symbol_name == "twin"]
+    assert len(copies) == 2 and copies[0].chunk_id != copies[1].chunk_id
+
+
+@pytest.mark.parametrize(
+    ("imports_src", "chunk", "expected"),
+    [
+        ("use std::collections::HashMap;\n", "let m: HashMap<u8, u8>;", ["use std::collections::HashMap;"]),
+        ("import os.path\n", "os.path.join(a)", ["import os.path"]),
+        ('import (\n\t"fmt"\n\tstrs "strings"\n)\n', "fmt.Println(strs.ToUpper(x))",
+         ['import "fmt"', 'import strs "strings"']),
+    ],
+)
+def test_import_relevance_across_languages(imports_src: str, chunk: str, expected: list[str]) -> None:
+    assert relevant_imports(file_imports(imports_src), chunk) == expected
+
+
+def test_prose_lines_are_not_imports() -> None:
+    assert file_imports("from the docs we learn things\nuse it wisely\npackage main\n") == ()

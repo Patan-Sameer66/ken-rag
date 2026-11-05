@@ -19,7 +19,13 @@ class LangSpec:
     wrappers: frozenset[str] = frozenset()  # decorators / export / template: range of the wrapper wins
     assignments: frozenset[str] = frozenset()  # `const f = () => ...` style function definitions
     need_body: frozenset[str] = frozenset()  # container types that only count with a body (C structs)
+    comments: tuple[str, ...] = ("//", "/*", "*", "*/")  # leading comment lines attach to the symbol below
+    not_comments: tuple[str, ...] = ()  # lines that look like comments but are code (#include, #!)
     extra: dict[str, str] = field(default_factory=dict)
+
+
+_HASH_COMMENTS = ("#",)
+_PREPROCESSOR = ("#include", "#define", "#if", "#endif", "#else", "#elif", "#pragma", "#undef", "#import")
 
 
 _JS_FUNCS = frozenset({"function_declaration", "generator_function_declaration", "method_definition"})
@@ -35,6 +41,8 @@ SPECS: dict[str, LangSpec] = {
         functions=frozenset({"function_definition"}),
         classes=frozenset({"class_definition"}),
         wrappers=frozenset({"decorated_definition"}),
+        comments=_HASH_COMMENTS,
+        not_comments=("#!",),
     ),
     "javascript": LangSpec(
         "tree_sitter_javascript",
@@ -87,6 +95,7 @@ SPECS: dict[str, LangSpec] = {
         functions=frozenset({"function_definition"}),
         classes=frozenset({"struct_specifier", "union_specifier", "enum_specifier"}),
         need_body=frozenset({"struct_specifier", "union_specifier", "enum_specifier"}),
+        not_comments=_PREPROCESSOR,
     ),
     "cpp": LangSpec(
         "tree_sitter_cpp",
@@ -96,18 +105,22 @@ SPECS: dict[str, LangSpec] = {
         namespaces=frozenset({"namespace_definition"}),
         wrappers=frozenset({"template_declaration"}),
         need_body=frozenset({"class_specifier", "struct_specifier", "union_specifier", "enum_specifier"}),
+        not_comments=_PREPROCESSOR,
     ),
     "ruby": LangSpec(
         "tree_sitter_ruby",
         "language",
         functions=frozenset({"method", "singleton_method"}),
         classes=frozenset({"class", "module"}),
+        comments=_HASH_COMMENTS,
+        not_comments=("#!",),
     ),
     "php": LangSpec(
         "tree_sitter_php",
         "language_php",
         functions=frozenset({"function_definition", "method_declaration"}),
         classes=frozenset({"class_declaration", "interface_declaration", "trait_declaration", "enum_declaration"}),
+        comments=("//", "/*", "*", "*/", "#"),
     ),
 }
 

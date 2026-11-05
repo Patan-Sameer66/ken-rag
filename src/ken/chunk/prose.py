@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from ken.chunk.types import Span
+from ken.chunk.window import window_spans
 from ken.models.tokens import estimate_tokens, max_chars_for
 
 HEADING = re.compile(r"^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$")
@@ -70,6 +71,14 @@ def _block_units(
     tokens = estimate_tokens(text)
     if tokens <= cap:
         return [_Unit(text, first_line + rows[0], first_line + rows[-1], tokens, heading, block_id)]
+    if FENCE.match(lines[rows[0]]):  # oversized code block: split by lines, keep its newlines
+        windows = window_spans(
+            [lines[r] for r in rows], cap, first_line=first_line + rows[0], is_fallback=False, overlap=0.0
+        )
+        return [
+            _Unit(w.text, w.line_start, w.line_end, estimate_tokens(w.text), heading, block_id + i)
+            for i, w in enumerate(windows)
+        ]
     out = []
     for piece, offset in _sentences(text, cap):
         start = first_line + rows[0] + text.count("\n", 0, offset)
@@ -108,12 +117,14 @@ def _pack(units: list[_Unit], cap: int, overlap: float) -> list[Span]:
     used = 0
     for unit in units:
         starts_section = unit.is_heading and used >= cap * MIN_SECTION_FILL
-        if current and (starts_section or used + unit.tokens > cap):
+        if current and (starts_section or used + _cost(unit) > cap):
             spans.append(_span(current))
             current = [] if starts_section else _overlap_tail(current, cap * overlap)
-            used = sum(u.tokens for u in current)
+            while current and sum(_cost(u) for u in current) + _cost(unit) > cap:
+                current.pop(0)  # overlap must never push a chunk over the cap
+            used = sum(_cost(u) for u in current)
         current.append(unit)
-        used += unit.tokens
+        used += _cost(unit)
     if current and not all(u.is_heading for u in current):
         spans.append(_span(current))
     return spans
@@ -123,10 +134,10 @@ def _overlap_tail(units: list[_Unit], budget: float) -> list[_Unit]:
     tail: list[_Unit] = []
     used = 0
     for unit in reversed(units):
-        if unit.is_heading or used + unit.tokens > budget:
+        if unit.is_heading or used + _cost(unit) > budget:
             break
         tail.insert(0, unit)
-        used += unit.tokens
+        used += _cost(unit)
     return tail if len(tail) < len(units) else []
 
 
@@ -143,3 +154,8 @@ def _span(units: list[_Unit]) -> Span:
         symbol_name=units[0].heading,
         symbol_type="doc",
     )
+
+
+def _cost(unit: _Unit) -> int:
+    """Unit tokens plus one for the separator it adds when joined into a chunk."""
+    return unit.tokens + 1

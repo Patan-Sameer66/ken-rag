@@ -9,10 +9,11 @@ from ken.chunk.treesitter import extract_definitions, has_syntax_errors
 from ken.chunk.types import Definition, Span, SymbolType
 from ken.chunk.window import window_spans
 from ken.log import get_logger
-from ken.models.tokens import estimate_tokens
+from ken.models.tokens import estimate_tokens, max_chars_for
 
 SMALL_SYMBOL_TOKENS = 48  # adjacent definitions this small are merged so they do not flood results
 MERGE_GAP_LINES = 3
+MAX_MERGED_SYMBOLS = 3
 SPLIT_MARKER = "    ..."
 
 _log = get_logger("chunk.code")
@@ -77,7 +78,8 @@ class _Builder:
 
     def split(self, d: Definition, symbol_type: SymbolType, owner: str | None) -> list[Span]:
         header = "\n".join(part for part in (d.signature, d.doc) if part)
-        budget = max(self.cap // 3, self.cap - estimate_tokens(header + "\n" + SPLIT_MARKER, "code"))
+        header = header[: max_chars_for(self.cap // 4, "code")]  # repeated header never crowds out the body
+        budget = max(1, self.cap - estimate_tokens(header + "\n" + SPLIT_MARKER, "code"))
         rows = self.lines[d.start_row : d.end_row + 1]
         parts = window_spans(rows, budget, first_line=self.offset + d.start_row + 1, is_fallback=False)
         out = []
@@ -102,7 +104,7 @@ class _Builder:
         covered = {row for c in children for row in range(c.start_row, c.end_row + 1)}
         runs = _runs([r for r in range(start, end + 1) if r not in covered], self.lines)
         out: list[Span] = []
-        for group in _group_runs(runs, self.lines, self.cap):
+        for group in _group_runs(runs, self.lines, self.cap, covered):
             first, last = group[0][0], group[-1][-1]
             text = "\n".join("\n".join(self.lines[r] for r in run) for run in group)
             if estimate_tokens(text, "code") <= self.cap:
@@ -164,12 +166,16 @@ def _runs(rows: list[int], lines: Sequence[str]) -> list[list[int]]:
     return trimmed
 
 
-def _group_runs(runs: list[list[int]], lines: Sequence[str], cap: int) -> list[list[list[int]]]:
+def _group_runs(
+    runs: list[list[int]], lines: Sequence[str], cap: int, covered: set[int]
+) -> list[list[list[int]]]:
+    """Join runs separated only by blank lines, so a group's line range never spans another symbol."""
     groups: list[list[list[int]]] = []
     used = 0
     for run in runs:
         cost = estimate_tokens("\n".join(lines[r] for r in run), "code")
-        if groups and used + cost <= cap:
+        adjacent = bool(groups) and not any(r in covered for r in range(groups[-1][-1][-1] + 1, run[0]))
+        if adjacent and used + cost <= cap:
             groups[-1].append(run)
             used += cost
         else:
@@ -182,7 +188,7 @@ def _merge_small(spans: list[Span], lines: Sequence[str], cap: int, first_line: 
     merged: list[Span] = []
     for span in spans:
         prev = merged[-1] if merged else None
-        if prev is not None and _mergeable(prev, span, cap):
+        if prev is not None and _mergeable(prev, span, cap, lines, first_line):
             text = "\n".join(lines[prev.line_start - first_line : span.line_end - first_line + 1])
             merged[-1] = Span(
                 text,
@@ -198,11 +204,17 @@ def _merge_small(spans: list[Span], lines: Sequence[str], cap: int, first_line: 
     return merged
 
 
-def _mergeable(a: Span, b: Span, cap: int) -> bool:
+def _mergeable(a: Span, b: Span, cap: int, lines: Sequence[str], first_line: int) -> bool:
     if a.symbol_type not in ("function", "method") or a.symbol_type != b.symbol_type:
         return False
     if a.parent_symbol != b.parent_symbol or b.line_start - a.line_end > MERGE_GAP_LINES:
         return False
-    small = estimate_tokens(b.text, "code") <= SMALL_SYMBOL_TOKENS
-    first_small = estimate_tokens(a.text.split("\n\n")[-1], "code") <= SMALL_SYMBOL_TOKENS
-    return small and first_small and estimate_tokens(a.text + b.text, "code") <= cap
+    gap = lines[a.line_end - first_line + 1 : b.line_start - first_line]
+    if any(line.strip() for line in gap):  # never swallow code/comments that belong to another span
+        return False
+    names = (a.symbol_name or "").count(", ") + 1
+    if names >= MAX_MERGED_SYMBOLS:
+        return False
+    small_b = estimate_tokens(b.text, "code") <= SMALL_SYMBOL_TOKENS
+    small_a = estimate_tokens(a.text, "code") <= SMALL_SYMBOL_TOKENS * names
+    return small_a and small_b and estimate_tokens(a.text + b.text, "code") <= cap

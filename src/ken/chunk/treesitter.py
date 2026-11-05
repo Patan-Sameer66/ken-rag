@@ -58,13 +58,16 @@ class _Extractor:
         return Definition(
             name=_name(target) or ANONYMOUS,
             kind=kind,
-            start_row=node.start_point.row,
+            start_row=self._start(node),
             end_row=_end_row(node),
             signature=self._signature(target),
             doc=self._docstring(target) if self.language == "python" else "",
             children=children,
             owner=_go_receiver(target) if target.type == "method_declaration" and self.language == "go" else None,
         )
+
+    def _start(self, node: ts.Node) -> int:
+        return leading_comment_row(self.lines, node.start_point.row, self.spec.comments, self.spec.not_comments)
 
     def _kind(self, node: ts.Node) -> str | None:
         if node.type in self.spec.functions:
@@ -95,7 +98,7 @@ class _Extractor:
         return Definition(
             name=_text(name),
             kind="function",
-            start_row=outer.start_point.row,
+            start_row=self._start(outer),
             end_row=_end_row(outer),
             signature=self._signature(value, start_row=outer.start_point.row),
             doc="",
@@ -122,6 +125,16 @@ class _Extractor:
             return ""
         rows = self.lines[first.start_point.row : _end_row(first) + 1]
         return "\n".join(rows[:MAX_DOC_LINES]).rstrip()
+
+
+def leading_comment_row(lines: list[str], row: int, comments: tuple[str, ...], not_comments: tuple[str, ...]) -> int:
+    """Move `row` up over directly adjacent comment lines (doc comments belong to the symbol below)."""
+    while row > 0:
+        above = lines[row - 1].strip()
+        if not above or not above.startswith(comments) or above.startswith(not_comments):
+            break
+        row -= 1
+    return row
 
 
 def _name(node: ts.Node) -> str | None:

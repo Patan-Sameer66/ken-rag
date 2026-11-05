@@ -5,7 +5,7 @@ from __future__ import annotations
 import ast
 from collections.abc import Iterable
 
-from ken.chunk.treesitter import MAX_DOC_LINES, MAX_SIGNATURE_CHARS, MAX_SIGNATURE_LINES
+from ken.chunk.treesitter import MAX_DOC_LINES, MAX_SIGNATURE_CHARS, MAX_SIGNATURE_LINES, leading_comment_row
 from ken.chunk.types import Definition
 
 _FUNCS = (ast.FunctionDef, ast.AsyncFunctionDef)
@@ -33,7 +33,8 @@ def _collect(statements: Iterable[ast.stmt], lines: list[str]) -> list[Definitio
 
 
 def _definition(node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef, lines: list[str]) -> Definition:
-    start = min([node.lineno, *(d.lineno for d in node.decorator_list)]) - 1
+    first = min([node.lineno, *(d.lineno for d in node.decorator_list)]) - 1
+    start = leading_comment_row(lines, first, ("#",), ("#!",))
     is_class = isinstance(node, ast.ClassDef)
     return Definition(
         name=node.name,

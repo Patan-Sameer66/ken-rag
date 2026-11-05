@@ -30,22 +30,22 @@ def chunk_file(source: SourceFile, settings: Settings, profile: EmbedderProfile)
     spans, warnings = _drop_secrets(spans, scan_secrets(source.text), source)
     imports = file_imports(source.text) if source.kind in ("code", "notebook") else ()
     chunks: list[Chunk] = []
-    seen: set[str] = set()
+    occurrences: dict[str, int] = {}
     for span in spans:
         embed = span.text
         if headers:
             embed = with_header(build_header(source.rel_path, source.language, span, imports), span.text)
         digest = hashlib.sha256(embed.encode("utf-8")).hexdigest()
-        if digest in seen:
-            continue
-        seen.add(digest)
-        chunks.append(_chunk(source, span, len(chunks), embed, digest))
+        occurrence = occurrences.get(digest, 0)
+        occurrences[digest] = occurrence + 1
+        chunks.append(_chunk(source, span, len(chunks), embed, digest, occurrence))
     return ChunkedFile(tuple(chunks), tuple(warnings), any(c.is_fallback for c in chunks))
 
 
-def _chunk(source: SourceFile, span: Span, index: int, embed: str, digest: str) -> Chunk:
+def _chunk(source: SourceFile, span: Span, index: int, embed: str, digest: str, occurrence: int) -> Chunk:
+    """chunk_id depends on content, not position: inserting a chunk earlier keeps later ids stable."""
     searchable = "\n".join(p for p in (span.text, span.symbol_name, span.parent_symbol, source.rel_path) if p)
-    chunk_id = hashlib.sha256(f"{source.rel_path}\x1f{index}\x1f{digest}".encode()).hexdigest()[:32]
+    chunk_id = hashlib.sha256(f"{source.rel_path}\x1f{digest}\x1f{occurrence}".encode()).hexdigest()[:32]
     return Chunk(
         chunk_id=chunk_id,
         rel_path=source.rel_path,

@@ -117,3 +117,45 @@ def test_smoke_chunk_own_source_tree() -> None:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 holders = [s for s in spans if s.line_start <= node.lineno <= s.line_end and s.symbol_type]
                 assert holders, f"{path.name}:{node.lineno} {node.name} not chunked"
+
+
+# -- regressions from the P3b RAG review -----------------------------------------------------------
+
+
+def test_module_header_ranges_never_span_other_symbols() -> None:
+    src = "import os\n\n\ndef a():\n    return os.sep\n\n\nCONSTANT = 1\n"
+    spans = chunk_code(src, "python", 800)
+    modules = [s for s in spans if s.symbol_type == "module"]
+    assert [(m.line_start, m.line_end) for m in modules] == [(1, 1), (8, 8)]
+    func = next(s for s in spans if s.symbol_name == "a")
+    for m in modules:
+        assert m.line_end < func.line_start or m.line_start > func.line_end
+
+
+def test_leading_doc_comments_attach_to_symbol() -> None:
+    js = "const x = 1;\n\n/** Fetch the user. */\nfunction getUser() {\n  return x\n}\n"
+    spans = chunk_code(js, "javascript", 800)
+    func = next(s for s in spans if s.symbol_name == "getUser")
+    assert func.line_start == 3 and func.text.startswith("/** Fetch the user. */")
+    assert all("Fetch the user" not in s.text for s in spans if s.symbol_type == "module")
+    py = "# Retries failed HTTP calls.\ndef retry():\n    pass\n"
+    assert chunk_code(py, "python", 800)[0].line_start == 1
+
+
+def test_preprocessor_lines_are_not_doc_comments() -> None:
+    src = "#include <stdio.h>\nint main(void) {\n  return 0;\n}\n"
+    func = next(s for s in chunk_code(src, "c", 800) if s.symbol_name == "main")
+    assert func.line_start == 2
+
+
+def test_merge_never_swallows_code_between_symbols() -> None:
+    src = "function a() { return 1 }\nconst c = 3;\nfunction b() { return 2 }\n"
+    names = [s.symbol_name for s in chunk_code(src, "javascript", 800) if s.symbol_type == "function"]
+    assert names == ["a", "b"]
+
+
+def test_merge_caps_number_of_symbols() -> None:
+    src = "\n\n".join(f"def f{i}():\n    return {i}" for i in range(7)) + "\n"
+    spans = chunk_code(src, "python", 800)
+    assert all(s.symbol_name.count(", ") < 3 for s in spans)
+    assert sum(s.symbol_name.count(",") + 1 for s in spans) == 7

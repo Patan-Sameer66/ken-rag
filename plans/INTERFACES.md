@@ -70,22 +70,27 @@ def walk(root: Path, settings: Settings) -> Iterator[SourceFile]
 ```
 Notebook `text`: each non-empty cell is preceded by a marker line `# %% [markdown]` or `# %% [code]` (at `line_start - 1`); outputs are dropped. pdf `text`: pages joined by `"\n\n"`, `char_end` exclusive. `walk` takes an optional `on_skip(rel_path, reason)` callback.
 
-## Chunk (P3a/P3b)
+## Chunk (P3a/P3b)  — `ken.chunk.types`, entry point `ken.chunk.assemble.chunk_file`
 ```python
 @dataclass(frozen=True)
 class Chunk:
-    chunk_id: str            # sha256(rel_path + chunk_index + chunk_hash)[:32]
-    rel_path: str; language: str | None; chunk_index: int
+    chunk_id: str            # sha256(rel_path  chunk_hash  occurrence)[:32] — position-independent
+    rel_path: str; language: str | None; chunk_index: int   # chunk_index = ordering only
     text: str                # raw, shown to users
-    embed_text: str          # header + text (what gets embedded)
-    search_text: str         # identifier-split, FTS column
-    chunk_hash: str          # sha256(embed_text)
-    line_start: int; line_end: int
+    embed_text: str          # header + text (what gets embedded); == text when [chunk].use_headers = false
+    search_text: str         # lowercased text + identifier expansions (+ symbol, parent, path); FTS column
+    chunk_hash: str          # sha256(embed_text) — embedding-cache key
+    line_start: int; line_end: int                     # 1-based inclusive
     page_start: int | None; page_end: int | None; cell: int | None
-    symbol_name: str | None; symbol_type: Literal["function","method","class","module","doc"] | None
+    symbol_name: str | None  # merged tiny siblings: "a, b, c" (max 3) — split on ", " for find_symbol
+    symbol_type: Literal["function","method","class","module","doc"] | None
     parent_symbol: str | None; is_fallback: bool
-def chunk_file(f: SourceFile, settings: Settings, profile: EmbedderProfile) -> list[Chunk]
+@dataclass(frozen=True)
+class ChunkedFile: chunks: tuple[Chunk, ...]; warnings: tuple[str, ...]; used_fallback: bool
+def chunk_file(f: SourceFile, settings: Settings, profile: EmbedderProfile) -> ChunkedFile
+def search_text(text: str) -> str          # ken.chunk.identifiers — SAME function for queries (P5)
 ```
+Identical chunks in one file are all kept (distinct `chunk_id` via occurrence). Secret-bearing spans are dropped; `warnings` name file:line + kind only.
 
 ## Store (P4a/P4b)
 LanceDB table `chunks`: all `Chunk` fields + `content_hash`, `vector: fixed_size_list<float32>[dim]` (nullable until embedded).
