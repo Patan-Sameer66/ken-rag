@@ -5,8 +5,8 @@
 
 ## Current
 - **Phase:** P0-P6a, P8 done; P6b deferred (HUMAN-GATE); P7 built, waiting on its HUMAN-GATE. Next: **P10**, then P9, P11.
-- **Last finished task:** P8 done + RAG review fixes (494 tests).
-- **Next task:** P10.1 `ken setup` wizard (see plan). P7 tag after user's HUMAN-GATE.
+- **Last finished task:** P10 `ken setup` + `ken model` (514 tests).
+- **Next task:** P10 review (python-reviewer + security), then P9 `ken ask`. P7 tag after user's HUMAN-GATE.
   - User priority: build the complete v1 first; real runtime testing later.
   - Embedder model not pulled yet (`ollama pull nomic-embed-text`) - user will do it or ask before P4.
 - **Blockers / notes:** Ollama installed but not running (`ollama serve`). `uv` network calls need `UV_SYSTEM_CERTS=1`. No `gh` CLI (local git only). Docker image `docker/Dockerfile.clean` written but not built yet (built in P12a).
@@ -31,7 +31,7 @@
 | P7 | `ken mcp` (HUMAN check at end) | P6b | built, waiting on user (HUMAN-GATE) | |
 | P8 | Context builder + reranker | P6b | done (rerank decision deferred to P6b run) | phase-8-done |
 | P9 | `ken ask` | P8 | todo | |
-| P10 | `ken setup` + `ken model` | P6b | todo | |
+| P10 | `ken setup` + `ken model` | P6b | in progress (review) | |
 | P11 | `ken chat` TUI | P9 | todo | |
 | P12a | Docker scenarios + network-block | P7, P10, P11 | todo | |
 | P12b | Vagrant VMs + security (HUMAN) | P12a | todo | |
@@ -62,6 +62,13 @@
 - Security review #1 (security-reviewer agent) → 3 HIGH, 5 MEDIUM, 4 LOW. Fixed: HIGH ReDoS via repo `.gitignore` (pathspec backtracking; new `ingest/ignore_file.py`: ≤64 KB, ≤2000 lines, ≤512 chars/line, ≤3 `**` per line, ≤2 `*` per segment, symlinked ignore files skipped); HIGH junction escape on py<3.12 (every dir realpath-checked inside root); HIGH deep-JSON notebook `RecursionError` aborting walk (parse() maps RecursionError/MemoryError/ValueError/TypeError → ParseError; walker catches any parser exception as a reported skip). MEDIUM: all file symlinks skipped (in-root link to `.env` bypassed deny); name-deny exemption limited to general-purpose languages (secrets.sh/.ps1/.sql denied); private-key finding spans body to END marker (or 16 KB) via bounded search (quadratic regex found + fixed); PDF caps 2000 pages / 5 M chars; charset detection on 64 KB sample. LOW: S_ISREG check + `O_NOFOLLOW|O_NONBLOCK` open + fstat; git stdout decoded as UTF-8 (non-ASCII toplevel was mojibake on Windows), `core.fsmonitor=false`, `GIT_OPTIONAL_LOCKS=0`; extra_deny `!` negations rejected; added gitlab/npm/hf/xapp/sendgrid formats, trailing `\b` → `(?![A-Za-z0-9])`. Not done: PDF wall-clock timeout (needs worker process — revisit with P3a process pool), JWT / `password=` heuristics (too noisy).
 - Security review #2 (verification): items 2–12 verified; HIGH ReDoS bypass reopened (`"**/" + "*a*/"*8 + "**"` passed per-segment caps, 80 s/match). Fixed: also ≤6 `*` per line and ≤4 wildcard-bearing segments per line (exhaustive probe of all patterns within caps: worst ~4 ms on 40-deep paths). Remaining open, all ≤ MEDIUM: PDF wall-clock timeout; git repo-local config not neutralised beyond fsmonitor (LOW); extra_deny lowercasing alters `[A-Z]` classes (LOW); tokens > 255 chars only partly spanned (LOW).
 - Security review #3 (focused, interrupted by pause): found `*a*/*a*/*a*/` (L^3 on 255-char names). Fixed in `c1646f8`: ≤1 multi-star segment per line + per-ignore-file 2 s cumulative match budget (`BudgetedSpec`; disabling only re-includes repo files, built-in deny list never budgeted). No CRITICAL/HIGH open → tagged per user rule. **Deferred to P12b security pass:** PDF wall-clock timeout, git repo-local config neutralisation, extra_deny `[A-Z]` lowercasing, >255-char token spans.
+
+### P10 (in progress)
+- `setup/wizard.py`: `Wizard(settings, WizardDeps, console, config_path).run() -> SetupReport`; every side effect injected (confirm, Ollama client, which, run, start_ollama, hardware, clients, sleep). Each step wrapped: KenError/any Exception -> listed problem, never raises. Ollama: running / installed-not-running (offer detached `ollama serve`, poll 15 s) / missing (OS install hint). Pulls tier LLM + Ollama embedder only on yes. Writes `[llm].model` (resolved tier) to the global config, which marks setup as done.
+- MCP clients (`setup/clients.py`): Claude Code via `which claude` -> confirm (default **no**, `sensitive=True`) -> `claude mcp add ken -- ken mcp` (resolved via `which`, Windows .cmd shim). Claude Desktop (`%APPDATA%/Claude`, `~/Library/Application Support/Claude`, `~/.config/Claude`) / Cursor (`~/.cursor`) -> JSON snippet only, their configs are never edited. `--yes` accepts downloads + starting Ollama but **never** registration.
+- `setup/config_write.py`: no-dep TOML emitter + atomic `update_config` (merge; comments not preserved). Round-trips `defaults.toml`. Writers call `ken.config.global_config_path()` (tests patch that one).
+- `ken model list|use|embedder|pull [--onnx]` (`--project` writes `.ken/config.toml`). `embedder` -> `Meta.reindex_required=True` when the index's profile hash no longer matches (+ "Reindex now?" on a TTY); a reindex creates fresh meta (False). Shown by `ken model list` and `ken status`. `pull --onnx` routes rerankers (`rerank` in name or == `[search].rerank_model`) to `download_reranker`, else fastembed embedder.
+- `ken` with no args + no global config + TTY -> wizard; else help.
 
 ### P8 (done)
 - `answer/context.py`: pure `pack()` (greedy rank order; chunk full -> line-truncated (>= 3 lines) -> dropped; outlines added in a 2nd pass only if they fit; contained duplicates skipped) + `build_context()` (small-to-big: body = full chunk lines from indexed rows, never re-read from disk; outline = parent class members or file top-level defs, `→` marks the hit). Budget check = conservative `estimate_tokens(..., "code")` on the joined render. Property test: 400 seeded random cases (no hypothesis dep).

@@ -40,6 +40,7 @@ class Meta:
     git_commit: str | None = None
     ken_version: str = ""
     gitignore_offered: bool = False
+    reindex_required: bool = False  # set by `ken model embedder`; a fresh index (reindex) starts False
 
 
 @dataclass(frozen=True)

@@ -31,6 +31,8 @@ def _render(report: StatusReport, configured_embedder: str) -> None:
         f"last indexed {ago(meta.indexed_at)} (commit {short_sha(meta.git_commit)})"
     )
     out.print(f"  embedder: {meta.embedder} ({meta.dim}d, {meta.backend})")
+    if meta.reindex_required and report.embedder_matches:
+        out.print("  [yellow]reindex required (embedder was switched) -> run `ken reindex`[/]")
     if not report.embedder_matches:
         out.print(f"  [yellow]configured embedder is '{configured_embedder}' -> run `ken reindex` to switch[/]")
     if report.embedding_pct < 100:

@@ -8,6 +8,7 @@ from pathlib import Path
 import typer
 
 from ken import __version__, log
+from ken import config as ken_config
 from ken.cli.commands import (
     add,
     ask,
@@ -78,7 +79,9 @@ def main_callback(
     )
     ctx.obj = AppContext(root=root, settings=settings)
     if ctx.invoked_subcommand is None:
-        # P10 replaces this with the onboarding wizard when no config exists.
+        if not ken_config.global_config_path().exists() and sys.stdin.isatty():
+            setup.run_wizard(settings)  # first run: onboarding instead of a help screen
+            return
         typer.echo(ctx.get_help())
 
 

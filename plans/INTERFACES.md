@@ -110,6 +110,7 @@ class Index:                                        # readers only open; only cr
 def add_folder(root, settings, embedder, *, progress=None, before_index=None) -> tuple[Index, AddReport]
 def compute_status(index, settings) -> StatusReport
 def sql_string(value) -> str                        # always use for filters on paths/names
+# Meta.reindex_required: bool = False  (P10: set by `ken model embedder`, cleared by reindex)
 ```
 P5 adds search helpers on top of `Index.table` (vector / fts / find_symbol / read_lines) in `ken.search`.
 
