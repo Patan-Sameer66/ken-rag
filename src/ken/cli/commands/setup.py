@@ -8,6 +8,7 @@ import sys
 import time
 
 import typer
+from rich.markup import escape
 from rich.prompt import Confirm
 
 from ken import config as ken_config
@@ -46,6 +47,7 @@ def run_wizard(settings: Settings, *, assume_yes: bool = False) -> SetupReport:
         system=platform.system(),
         sleep=time.sleep,
         pull_progress=pull_printer(),
+        pull_client=lambda s: OllamaClient.from_settings(s.ollama),  # pulls can be silent for minutes
     )
     return Wizard(settings, deps, log.console(), ken_config.global_config_path()).run()
 
@@ -58,7 +60,7 @@ def make_confirm(*, assume_yes: bool, interactive: bool) -> ConfirmFn:
             return True
         if not interactive:
             return False
-        return Confirm.ask(question, default=default, console=log.console())
+        return Confirm.ask(escape(question), default=default, console=log.console())
 
     return confirm
 

@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from rich.console import Console
+from rich.markup import escape
 
 from ken.config import Settings
 from ken.errors import KenError
@@ -58,6 +59,7 @@ class WizardDeps:
     system: str
     sleep: Callable[[float], None]
     pull_progress: PullProgress | None = None
+    pull_client: Callable[[Settings], Ollama] | None = None  # long-timeout client; None = probe client
 
 
 @dataclass(frozen=True)
@@ -75,6 +77,7 @@ class Wizard:
         self.settings, self.deps, self.out, self.config_path = settings, deps, out, config_path
         self.problems: list[str] = []
         self.pulled: list[str] = []
+        self.available: set[str] = set()  # models present or pulled in this run
 
     def run(self) -> SetupReport:
         self._intro()
@@ -137,7 +140,11 @@ class Wizard:
         if not self.deps.confirm("Start Ollama now (`ollama serve` in the background)?", True):
             self.out.print("  Start it later with `ollama serve`.")
             return "stopped"
-        self.deps.start_ollama()
+        try:
+            self.deps.start_ollama()
+        except OSError as exc:
+            self._problem(f"Could not start `ollama serve` ({exc}); start it yourself.")
+            return "stopped"
         waited = 0.0
         while waited < START_WAIT_S:
             if client.is_running():
@@ -150,28 +157,45 @@ class Wizard:
 
     def _pull_models(self, client: Ollama, llm: str | None) -> None:
         installed = client.list_models()
-        wanted = [m for m in (llm, self._ollama_embedder()) if m]
-        for model in wanted:
+        missing = []
+        for model in (m for m in (llm, self._ollama_embedder()) if m):
             if has_model(installed, model):
-                self.out.print(f"[green]✓[/] {model} is available")
-                continue
-            if not self.deps.confirm(f"Download {model} with Ollama now?", True):
-                self.out.print(f"  Later: `ollama pull {model}`")
-                continue
-            self.out.print(f"Pulling {model} ...")
-            try:
-                pull_ollama(client, model, self.deps.pull_progress)  # type: ignore[arg-type]
-            except KenError as exc:
-                self._problem(f"Could not pull {model}: {exc.message}")
-                continue
-            self.pulled.append(model)
-            self.out.print(f"[green]✓[/] {model} downloaded")
+                self.available.add(model)
+                self.out.print(f"[green]✓[/] {escape(model)} is available")
+            elif self.deps.confirm(f"Download {model} with Ollama now?", True):
+                missing.append(model)
+            else:
+                self.out.print(f"  Later: `ollama pull {escape(model)}`")
+        if not missing:
+            return
+        puller = self.deps.pull_client(self.settings) if self.deps.pull_client else client
+        try:
+            for model in missing:
+                self._pull_one(puller, model)
+        finally:
+            if puller is not client:
+                puller.close()
+
+    def _pull_one(self, client: Ollama, model: str) -> None:
+        self.out.print(f"Pulling {escape(model)} ...")
+        try:
+            pull_ollama(client, model, self.deps.pull_progress)  # type: ignore[arg-type]
+        except Exception as exc:  # one failed pull must not skip the next model
+            self._problem(f"Could not pull {model}: {getattr(exc, 'message', exc)}")
+            return
+        self.pulled.append(model)
+        self.available.add(model)
+        self.out.print(f"[green]✓[/] {escape(model)} downloaded")
 
     def _ollama_embedder(self) -> str | None:
         return self.settings.embed.model if self.settings.embed.backend == "ollama" else None
 
     def _save(self, llm: str | None) -> None:
-        changes: dict[str, Any] = {"llm": {"model": llm}} if llm and not self.settings.llm.model else {}
+        # Pin only an LLM that is actually available; otherwise the hardware tier keeps deciding.
+        pin = llm and not self.settings.llm.model and llm in self.available
+        changes: dict[str, Any] = {"llm": {"model": llm}} if pin else {}
+        if not changes and self.config_path.exists():
+            return  # nothing new: don't rewrite (and strip comments from) the user's config
         update_config(self.config_path, changes)
         self.out.print(f"[dim]Config: {self.config_path}[/]")
 
@@ -181,7 +205,8 @@ class Wizard:
         registered = False
         if found.claude_code:
             self.out.print("\nClaude Code found. ken can serve it code search over MCP.")
-            if self.deps.confirm(f"Add ken to Claude Code? (runs `{command}`)", False, sensitive=True):
+            question = f"Add ken to Claude Code for {Path.cwd()}? (runs `{command}`)"
+            if self.deps.confirm(question, False, sensitive=True):
                 code = self.deps.run(CLAUDE_CODE_COMMAND)
                 registered = code == 0
                 if not registered:
@@ -205,7 +230,7 @@ class Wizard:
                 "[yellow]Setup finished with Ollama unavailable.[/] Keyword search still works after `ken add .`."
             )
         for problem in self.problems:
-            self.out.print(f"  [yellow]![/] {problem}")
+            self.out.print(f"  [yellow]![/] {escape(problem)}")
 
     def _problem(self, text: str) -> None:
         if text not in self.problems:

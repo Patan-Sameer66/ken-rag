@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Optional
 
 import typer
+from rich.markup import escape
 from rich.prompt import Confirm
 
 from ken import config as ken_config
@@ -72,7 +73,8 @@ def use(
     path = _config_path(app_ctx.root, project)
     update_config(path, {"llm": {"model": clean_name(name)}})
     out = log.console()
-    out.print(f"LLM set to [bold]{name}[/] in {path}")
+    out.print(f"LLM set to [bold]{escape(name)}[/] in {path}")
+    _warn_if_overridden(app_ctx.root, lambda st: st.llm.model, clean_name(name), "llm.model")
     installed = _ollama_models(app_ctx.settings)
     if installed is not None and not has_model(installed, name):
         out.print(f"[yellow]{name} is not pulled yet[/] - run `ken model pull {name}`.")
@@ -92,14 +94,15 @@ def embedder(
     path = _config_path(app_ctx.root, project)
     update_config(path, {"embed": {"model": clean_name(name), **({"backend": backend} if backend else {})}})
     out = log.console()
-    out.print(f"Embedder set to [bold]{name}[/] in {path}")
+    out.print(f"Embedder set to [bold]{escape(name)}[/] in {path}")
+    _warn_if_overridden(app_ctx.root, lambda st: st.embed.model, clean_name(name), "embed.model")
     if app_ctx.root is None or not mark_reindex_required(app_ctx.root):
         return
     out.print("[yellow]This project's index was built with a different embedder: `ken reindex` is required.[/]")
-    if sys.stdin.isatty() and Confirm.ask("Reindex now?", default=False, console=out):
+    if _interactive() and Confirm.ask("Reindex now?", default=False, console=out):
         from ken.cli.commands.reindex import reindex
 
-        ctx.invoke(reindex)
+        reindex(ctx)
 
 
 @app.command("pull")
@@ -136,7 +139,20 @@ def mark_reindex_required(root: Path) -> bool:
 
 
 def needs_reindex(meta: Meta, settings: Settings) -> bool:
-    return meta.reindex_required or meta.profile_hash != expected_profile_hash(settings, meta.backend)
+    if meta.reindex_required or meta.backend != settings.embed.backend:
+        return True
+    return meta.profile_hash != expected_profile_hash(settings, meta.backend)
+
+
+def _warn_if_overridden(root: Path | None, value, wanted: str, key: str) -> None:
+    """A project `.ken/config.toml` beats the global config: say so instead of a silent no-op."""
+    effective = value(load_settings(root))
+    if effective != wanted:
+        where = project_config_path(root) if root is not None else "an environment override"
+        log.console().print(
+            f"[yellow]Note:[/] {key} is still [bold]{escape(str(effective))}[/] here because {where} sets it. "
+            "Use --project to change it there."
+        )
 
 
 def clean_name(name: str) -> str:
@@ -144,6 +160,10 @@ def clean_name(name: str) -> str:
     if not value or len(value) > MAX_NAME_CHARS or any(c in value for c in "\n\r\t\"'\\"):
         raise KenError(f"Invalid model name {name!r}.", "Use a name like `qwen2.5:3b` or `nomic-embed-text`.")
     return value
+
+
+def _interactive() -> bool:
+    return sys.stdin.isatty()
 
 
 def _default_onnx(settings: Settings) -> str:

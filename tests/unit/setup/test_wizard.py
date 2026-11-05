@@ -173,3 +173,47 @@ def test_desktop_and_cursor_get_snippets(tmp_path: Path) -> None:
 def test_install_hint_per_os(tmp_path: Path, system: str, needle: str) -> None:
     _, text, _ = _run(Harness(FakeOllama(running=False), installed=False), tmp_path, system=system)
     assert needle in text
+
+
+def test_start_failure_is_stopped_not_missing(tmp_path: Path) -> None:
+    def broken() -> None:
+        raise OSError("access denied")
+
+    report, _, _ = _run(Harness(FakeOllama(running=False)), tmp_path, start_ollama=broken)
+    assert report.ollama == "stopped" and any("Could not start" in p for p in report.problems)
+
+
+def test_pulls_use_the_long_timeout_client(tmp_path: Path) -> None:
+    probe, puller = FakeOllama(), FakeOllama()
+    h = Harness(probe)
+    report, _, _ = _run(h, tmp_path, pull_client=lambda s: puller)
+    assert probe.pulls == [] and len(puller.pulls) == 2 and len(report.pulled) == 2
+
+
+def test_first_pull_failure_still_offers_second(tmp_path: Path) -> None:
+    class FailFirst(FakeOllama):
+        def stream(self, path, payload, *, model=None):
+            if not self.pulls:
+                self.pulls.append(payload["model"])
+                raise RuntimeError("connection reset")
+            yield from super().stream(path, payload, model=model)
+
+    report, _, _ = _run(Harness(FailFirst()), tmp_path)
+    assert len(report.pulled) == 1 and any("Could not pull" in p for p in report.problems)
+
+
+def test_declined_llm_is_not_pinned_and_config_not_rewritten(tmp_path: Path) -> None:
+    config = tmp_path / "config.toml"
+    _run(Harness(FakeOllama(), answers={"Download": False}), tmp_path)
+    assert "[llm]" not in config.read_text(encoding="utf-8")
+    config.write_text("# my comment\n", encoding="utf-8")
+    _run(Harness(FakeOllama(), answers={"Download": False}), tmp_path)
+    assert config.read_text(encoding="utf-8") == "# my comment\n"
+
+
+def test_markup_in_problems_does_not_crash(tmp_path: Path) -> None:
+    def boom():
+        raise RuntimeError("bad [/x] markup")
+
+    report, text, _ = _run(Harness(FakeOllama()), tmp_path, hardware=boom)
+    assert "[/x]" in text and report.problems

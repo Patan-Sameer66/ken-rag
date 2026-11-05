@@ -89,3 +89,37 @@ def test_model_use_writes_llm(indexed: Path, isolated_global_config: Path) -> No
 def test_no_args_without_tty_shows_help(isolated_global_config: Path) -> None:
     result = CliRunner().invoke(app, [])
     assert result.exit_code == 0 and "Usage" in result.output and not isolated_global_config.exists()
+
+
+def test_embedder_reindex_prompt_runs_reindex(indexed: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import ken.cli.commands.model as model_cmd
+    import ken.cli.commands.reindex as reindex_cmd
+
+    calls = []
+    monkeypatch.setattr(model_cmd, "_interactive", lambda: True)
+    monkeypatch.setattr(model_cmd.Confirm, "ask", staticmethod(lambda *a, **k: True))
+    monkeypatch.setattr(reindex_cmd, "reindex", lambda ctx: calls.append(ctx))
+    result = CliRunner().invoke(app, ["model", "embedder", "mxbai-embed-large"])
+    assert result.exit_code == 0, result.output
+    assert len(calls) == 1
+
+
+def test_backend_only_switch_needs_reindex(indexed: Path) -> None:
+    current = load_settings(env={}).embed.model
+    assert CliRunner().invoke(app, ["model", "embedder", current, "--backend", "onnx"]).exit_code == 0
+    assert read_meta(indexed).reindex_required is True
+
+
+def test_project_override_is_reported(indexed: Path) -> None:
+    (indexed / ".ken" / "config.toml").write_text('[llm]\nmodel = "pinned:1b"\n', encoding="utf-8")
+    result = CliRunner().invoke(app, ["model", "use", "qwen2.5:3b"])
+    assert result.exit_code == 0 and "pinned:1b" in result.output and "--project" in result.output
+
+
+def test_emitter_handles_profiles_and_tiers(tmp_path: Path) -> None:
+    data = {
+        "embedders": {"my-model:v1": {"query_template": "q: {text}", "doc_template": "d: {text}"}},
+        "tiers": [{"name": "x", "min_score": 0.0, "llm": "a"}, {"name": "y", "min_score": 2.5, "llm": "b"}],
+        "ingest": {"extra_deny": ["*.log", 'we"ird']},
+    }
+    assert tomllib.loads(dumps(data)) == data
