@@ -55,6 +55,18 @@ def walk(root: Path, settings: Settings, on_skip: SkipHandler | None = None) -> 
             yield source
 
 
+def scan(root: Path, settings: Settings) -> dict[str, float]:
+    """`{rel_path: mtime}` of every file `walk` would consider, without reading contents (cheap staleness check).
+
+    Same ignore/deny/junk/size rules as `walk`; files later skipped as binary/empty/generated still appear.
+    """
+    root = Path(root).resolve(strict=True)
+    info = repo_info(root)
+    rules = IgnoreRules.for_root(root, settings.ingest.extra_deny, info.toplevel if info.is_repo else None)
+    skip = _skipper(None)
+    return {c.rel_path: c.mtime for c in _discover(root, rules, settings.ingest.max_file_bytes, skip)}
+
+
 def _skipper(on_skip: SkipHandler | None) -> SkipHandler:
     def skip(rel_path: str, reason: str) -> None:
         _log.debug("skip %s: %s", rel_path, reason)

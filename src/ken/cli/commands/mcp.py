@@ -7,7 +7,7 @@ from typing import Optional
 
 import typer
 
-from ken.cli.commands._stub import not_implemented
+from ken.errors import KenError
 
 
 def mcp(
@@ -17,4 +17,11 @@ def mcp(
     ),
 ) -> None:
     """Serve ken's search tools to Claude Code, Cursor, Claude Desktop and other MCP clients."""
-    not_implemented("mcp", "P7")
+    from ken.mcp.server import serve  # the MCP SDK is only imported for this command
+    from ken.mcp.service import KenService
+
+    start = project if project is not None else Path.cwd()
+    if not start.is_dir():
+        raise KenError(f"--project {start} is not a folder.", "Pass the folder that contains `.ken/`.")
+    # A missing index is not fatal: the server starts and each tool call tells the agent what to do.
+    serve(KenService(start, auto_refresh=auto_refresh))

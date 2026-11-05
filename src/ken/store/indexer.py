@@ -158,6 +158,7 @@ class _Run:
         self.kept: set[str] = set()  # transiently unreadable: keep what is indexed
         self.unchanged = self.skipped = self.written = 0
         self.marked_incomplete = False
+        self.mtime_only = False  # some unchanged entries got a new mtime -> files.json needs saving
 
     def run(self) -> None:
         self.entries = self.index.files()
@@ -167,6 +168,9 @@ class _Run:
             seen.add(source.rel_path)
             previous = self.entries.get(source.rel_path)
             if previous is not None and previous.content_hash == source.content_hash:
+                if previous.mtime != source.mtime:  # touched, same content: keep mtime-based stale checks exact
+                    self.entries[source.rel_path] = dataclasses.replace(previous, mtime=source.mtime)
+                    self.mtime_only = True
                 self.unchanged += 1
                 self.progress(source.rel_path, "unchanged")
                 continue
@@ -179,6 +183,8 @@ class _Run:
             if self.batch.chunk_count >= FLUSH_CHUNKS:
                 self._flush()
         self._flush()
+        if self.mtime_only:
+            self.index.save_files(self.entries)
         self._remove(sorted((set(self.entries) | orphans) - seen - self.kept))
         self.index.refresh()  # FTS covers the new rows before any embedding happens
         self.index.update_meta(indexed_at=time.time(), git_commit=repo_info(self.index.root).head)
