@@ -5,8 +5,8 @@
 
 ## Current
 - **Phase:** P0-P6a done; P6b deferred (HUMAN-GATE). Next: **P7 `ken mcp`**, then P8, P10, P9, P11.
-- **Last finished task:** P6a eval harness + dogfood keyword eval (449 tests).
-- **Next task:** P7.1 `mcp/server.py` (FastMCP stdio, `ken_search`, `ken_find_symbol`, `ken_status`).
+- **Last finished task:** P7.1-7.7 `ken mcp` implemented + tests (469 tests).
+- **Next task:** P7 security review (security-reviewer), then HUMAN-GATE (Claude Code tool-choice check).
   - User priority: build the complete v1 first; real runtime testing later.
   - Embedder model not pulled yet (`ollama pull nomic-embed-text`) - user will do it or ask before P4.
 - **Blockers / notes:** Ollama installed but not running (`ollama serve`). `uv` network calls need `UV_SYSTEM_CERTS=1`. No `gh` CLI (local git only). Docker image `docker/Dockerfile.clean` written but not built yet (built in P12a).
