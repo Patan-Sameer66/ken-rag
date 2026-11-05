@@ -17,7 +17,7 @@
 |---|---|---|---|---|
 | P0 | Scaffold & test harness | — | done | phase-0-done |
 | P1 | Model layer + hardware | P0 | todo | |
-| P2 | Ingest | P0 | in progress (branch `claude/p2-ingest-0f71ea`) | |
+| P2 | Ingest | P0 | done | phase-2-done |
 | P3a | Code chunking | P1, P2 | todo | |
 | P3b | Prose, headers, identifiers, secrets | P3a | todo | |
 | P4a | Store + sync incremental index | P3b | todo | |
