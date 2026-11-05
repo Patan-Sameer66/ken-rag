@@ -5,7 +5,7 @@
 
 ## Current
 - **Phase:** P0-P6a done; P6b deferred (HUMAN-GATE); P7 built, waiting on its HUMAN-GATE. Next: **P8**, then P10, P9, P11.
-- **Last finished task:** P7 `ken mcp` + security review fixes (477 tests).
+- **Last finished task:** P7 `ken mcp` + security review fixes (470 tests).
 - **Next task:** P8.1 `answer/context.py` (small-to-big expansion, token budget). P7 tag after user's HUMAN-GATE.
   - User priority: build the complete v1 first; real runtime testing later.
   - Embedder model not pulled yet (`ollama pull nomic-embed-text`) - user will do it or ask before P4.
