@@ -10,6 +10,8 @@ from ken.models.llm import Message
 NOT_FOUND = "not found in the indexed code"
 REPO_MAP_SHARE = 0.15  # of the context budget, first question only
 MIN_CONTEXT_TOKENS = 256
+ESTIMATE_MARGIN = 0.9  # token counts are estimates (no model tokenizer): keep 10% of the window spare
+FRAMING_TOKENS = 64  # message roles / labels
 
 GROUNDED_SYSTEM = (
     "You answer questions about one software project using ONLY the numbered sources provided. "
@@ -40,8 +42,8 @@ class Budget:
 
 def plan_budget(num_ctx: int, answer_reserve: int, system: str, question: str, *, with_map: bool) -> Budget:
     """Split the window: answer reserve, system + question, optional repo map, retrieved context."""
-    overhead = count_tokens(system) + count_tokens(question) + 64  # message framing / labels
-    available = max(0, num_ctx - answer_reserve - overhead)
+    overhead = count_tokens(system) + count_tokens(question) + FRAMING_TOKENS
+    available = max(0, int((num_ctx - answer_reserve) * ESTIMATE_MARGIN) - overhead)
     repo_map = int(available * REPO_MAP_SHARE) if with_map else 0
     context = available - repo_map
     if context < MIN_CONTEXT_TOKENS:  # tiny window: drop the map before starving the sources

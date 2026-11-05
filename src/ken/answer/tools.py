@@ -1,15 +1,17 @@
 """Read-only tools for the agentic `ken ask` loop: search, find_symbol, read_lines, grep.
 
 Everything is served from the INDEX (already filtered for ignore rules and secrets) and re-checked with
-the serve-time guard — no tool reads arbitrary files from disk, so `../../etc/passwd`, ignored files and
-unindexed files are unreachable by construction. Tools never raise: failures come back as text the
-model can act on. Every result is registered as a numbered source for citation.
+the serve-time guard and the secret scanner — no tool reads arbitrary files from disk, so
+`../../etc/passwd`, ignored files and unindexed files are unreachable by construction. Tools never
+raise: failures come back as text the model can act on. Each result is capped first and then registered
+as a numbered source, so a source's body is exactly what the model saw.
 """
 
 from __future__ import annotations
 
 import re
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from typing import Any
 
 from ken.answer.citations import Source
@@ -17,6 +19,7 @@ from ken.answer.context import FileView, count_tokens
 from ken.config import Settings
 from ken.errors import KenError
 from ken.ingest.secrets import scan_secrets
+from ken.log import get_logger
 from ken.mcp.guard import ServeGuard
 from ken.models.embedder import Embedder
 from ken.models.llm import ToolCall, ToolSpec
@@ -24,12 +27,18 @@ from ken.search.hybrid import search
 from ken.search.symbols import find_symbol
 from ken.search.types import SearchResult
 from ken.store.db import Index, sql_string
+from ken.store.meta import FileEntry
 
 MAX_READ_LINES = 200
 MAX_GREP_MATCHES = 40
+GREP_ROW_SCAN = 2000  # chunk rows scanned per grep (path prefix is filtered in SQL first)
 MAX_ARG_CHARS = 300
+MIN_OUTPUT_TOKENS = 120
+MIN_PART_TOKENS = 60
 TOOL_K = 5
+TRUNCATED = "\n… (truncated)"
 _DRIVE = re.compile(r"^[A-Za-z]:")
+_log = get_logger("answer.tools")
 
 _STR = {"type": "string"}
 _INT = {"type": "integer"}
@@ -45,45 +54,63 @@ SPECS = (
              {"type": "object", "properties": {"text": _STR, "path_prefix": _STR}, "required": ["text"]}),
 )  # fmt: skip
 
+@dataclass(frozen=True)
+class _Part:
+    location: str
+    symbol: str | None
+    body: str
+
 
 class ToolBox:
     def __init__(self, index: Index, embedder: Embedder | None, settings: Settings, max_output_tokens: int) -> None:
         self.index, self.embedder, self.settings = index, embedder, settings
-        self.max_output_tokens = max(200, max_output_tokens)
+        self.max_output_tokens = max(MIN_OUTPUT_TOKENS, max_output_tokens)
         self.sources: list[Source] = []
         self._guard = ServeGuard.for_root(index.root, settings)
         self._files: dict[str, FileView] = {}
-        self._handlers: dict[str, Callable[[Mapping[str, Any]], str]] = {
+        self._entries: dict[str, FileEntry] | None = None
+        self._handlers: dict[str, Callable[[Mapping[str, Any]], list[_Part] | str]] = {
             "search": self._search,
             "find_symbol": self._find_symbol,
             "read_lines": self._read_lines,
             "grep": self._grep,
         }
 
-    def call(self, call: ToolCall) -> str:
+    def call(self, call: ToolCall, max_tokens: int | None = None) -> str:
+        """Run one tool; never raises. Output fits `max_tokens` (default: `max_output_tokens`)."""
         handler = self._handlers.get(call.name)
         if handler is None:
             return f"error: unknown tool '{call.name}'. Available: {', '.join(self._handlers)}."
+        if "_raw" in call.arguments:
+            return f"error: arguments for {call.name} were not a JSON object; send named arguments."
         try:
-            return self._cap(handler(call.arguments))
+            outcome = handler(call.arguments)
         except KenError as exc:
             return f"error: {exc.message}"
         except (ValueError, TypeError) as exc:
             return f"error: bad arguments for {call.name}: {exc}"
+        except Exception:  # a tool must never abort the answer (LanceDB / IO errors)
+            _log.warning("tool %s failed", call.name, exc_info=True)
+            return f"error: {call.name} failed; try another tool or different arguments."
+        if isinstance(outcome, str):
+            return outcome
+        return self._render(outcome, max_tokens or self.max_output_tokens)
 
     # -- tools ----------------------------------------------------------------------------------
 
-    def _search(self, args: Mapping[str, Any]) -> str:
+    def _search(self, args: Mapping[str, Any]) -> list[_Part] | str:
         query = _text(args, "query")
         response = search(self.index, self.embedder, query, k=TOOL_K, config=self.settings.search)
         return self._results(response.results, f"No results for {query!r}.")
 
-    def _find_symbol(self, args: Mapping[str, Any]) -> str:
+    def _find_symbol(self, args: Mapping[str, Any]) -> list[_Part] | str:
         name = _text(args, "name")
         return self._results(find_symbol(self.index, name, limit=TOOL_K), f"No definition named {name!r}.")
 
-    def _read_lines(self, args: Mapping[str, Any]) -> str:
+    def _read_lines(self, args: Mapping[str, Any]) -> list[_Part] | str:
         rel = self._checked_path(_text(args, "path"))
+        if self._kind(rel) == "pdf":
+            return f"error: {rel} is a PDF; use search to find and cite its pages."
         view = self._view(rel)
         if not view.lines:
             return f"error: {rel} has no indexed text."
@@ -95,71 +122,122 @@ class ToolBox:
         body = "\n".join(view.lines.get(n, "") for n in range(start, end + 1))
         if scan_secrets(body):
             return f"error: lines {start}-{end} of {rel} are withheld (they look like credentials)."
-        return self._register(f"{rel}:{start}-{end}", None, body)
+        return [_Part(f"{rel}:{start}-{end}", None, body)]
 
-    def _grep(self, args: Mapping[str, Any]) -> str:
+    def _grep(self, args: Mapping[str, Any]) -> list[_Part] | str:
         needle = _text(args, "text").lower()
-        prefix = (args.get("path_prefix") or "").strip().lstrip("./")
-        where = f"lower(text) LIKE {sql_string('%' + _escape_like(needle) + '%')}"
-        rows = self.index.table.search().where(where).select(["rel_path", "text", "line_start"]).limit(500).to_list()
-        hits: dict[str, dict[int, str]] = {}
-        for row in sorted(rows, key=lambda r: (r["rel_path"], r["line_start"])):
-            if (prefix and not row["rel_path"].startswith(prefix)) or not self._guard.path_allowed(row["rel_path"]):
-                continue
-            for offset, line in enumerate(row["text"].split("\n")):
-                if needle in line.lower():
-                    hits.setdefault(row["rel_path"], {})[row["line_start"] + offset] = line
+        if "\n" in needle:
+            return "error: grep matches within one line; drop the newline."
+        prefix = _prefix(args.get("path_prefix"))
+        clauses = [f"lower(text) LIKE {sql_string('%' + _escape_like(needle) + '%')}"]
+        if prefix:
+            clauses.append(f"rel_path LIKE {sql_string(_escape_like(prefix) + '%')}")
+        query = self.index.table.search().where(" AND ".join(clauses))
+        rows = query.select(["rel_path", "text", "line_start", "line_end"]).limit(GREP_ROW_SCAN).to_list()
+        hits = self._grep_hits(rows, needle)
         if not hits:
             return f"No indexed line contains {needle!r}."
         parts, count = [], 0
-        for rel, lines in hits.items():
+        for rel, lines in sorted(hits.items()):
             numbers = sorted(lines)[: MAX_GREP_MATCHES - count]
             count += len(numbers)
-            body = "\n".join(f"{n}: {lines[n]}" for n in numbers)
-            parts.append(self._register(f"{rel}:{numbers[0]}-{numbers[-1]}", None, body))
+            span = f"{numbers[0]}-{numbers[-1]}"
+            label = f"{rel} (text lines {span})" if self._kind(rel) == "pdf" else f"{rel}:{span}"
+            parts.append(_Part(label, None, "\n".join(f"{n}: {lines[n]}" for n in numbers)))
             if count >= MAX_GREP_MATCHES:
                 break
-        return "\n\n".join(parts)
+        return parts
+
+    def _grep_hits(self, rows: list[dict[str, Any]], needle: str) -> dict[str, dict[int, str]]:
+        hits: dict[str, dict[int, str]] = {}
+        for row in rows:
+            if not self._guard.path_allowed(row["rel_path"]):
+                continue
+            count = row["line_end"] - row["line_start"] + 1
+            for offset, line in enumerate(row["text"].split("\n")[:count]):
+                if needle in line.lower() and not scan_secrets(line):  # never echo credential lines
+                    hits.setdefault(row["rel_path"], {})[row["line_start"] + offset] = line
+        return hits
 
     # -- helpers --------------------------------------------------------------------------------
 
-    def _results(self, results: tuple[SearchResult, ...] | list[SearchResult], empty: str) -> str:
+    def _results(self, results: tuple[SearchResult, ...] | list[SearchResult], empty: str) -> list[_Part] | str:
         kept, _ = self._guard.filter(list(results))
-        if not kept:
-            return empty
-        return "\n\n".join(self._register(r.location, r.symbol, r.snippet) for r in kept)
+        return [_Part(r.location, r.symbol, r.snippet) for r in kept] or empty
+
+    def _render(self, parts: list[_Part], max_tokens: int) -> str:
+        """Cap each part to its share, register exactly what the model will see, render."""
+        share = max(MIN_PART_TOKENS, max_tokens // max(1, len(parts)))
+        rendered: list[str] = []
+        used = 0
+        for part in parts:
+            if used + MIN_PART_TOKENS > max_tokens:
+                rendered.append(f"… {len(parts) - len(rendered)} more result(s) omitted (output limit)")
+                break
+            text = self._register(part.location, part.symbol, _fit_lines(part.body, min(share, max_tokens - used)))
+            used += count_tokens(text)
+            rendered.append(text)
+        return "\n\n".join(rendered)
 
     def _register(self, location: str, symbol: str | None, body: str) -> str:
-        existing = next((s for s in self.sources if s.location == location and s.symbol == symbol), None)
+        existing = next(
+            (s for s in self.sources if s.location == location and s.symbol == symbol and s.body == body), None
+        )
         source = existing or Source(number=len(self.sources) + 1, location=location, symbol=symbol, body=body)
         if existing is None:
             self.sources.append(source)
+        fence = "````" if "```" in body else "```"
         head = f"[{source.number}] {location}" + (f" · {symbol}" if symbol else "")
-        return f"{head}\n```\n{body}\n```"
+        return f"{head}\n{fence}\n{body}\n{fence}"
 
     def _checked_path(self, raw: str) -> str:
-        rel = raw.replace("\\", "/").strip()
-        while rel.startswith("./"):
-            rel = rel[2:]
-        parts = rel.split("/")
-        if not rel or rel.startswith("/") or _DRIVE.match(rel) or ".." in parts or "\x00" in rel:
+        rel = _relative(raw)
+        if not rel or rel.startswith("/") or _DRIVE.match(rel) or ".." in rel.split("/") or "\x00" in rel:
             raise KenError(f"'{raw}' is outside the project. Use a path relative to the project root.")
-        if rel not in self.index.files() or not self._guard.path_allowed(rel):
+        if rel not in self._index_entries() or not self._guard.path_allowed(rel):
             raise KenError(f"'{rel}' is not an indexed file. Use paths shown in sources.")
         return rel
+
+    def _index_entries(self) -> dict[str, FileEntry]:
+        if self._entries is None:
+            self._entries = self.index.files()
+        return self._entries
+
+    def _kind(self, rel: str) -> str:
+        entry = self._index_entries().get(rel)
+        return entry.kind if entry else ""
 
     def _view(self, rel: str) -> FileView:
         if rel not in self._files:
             self._files[rel] = FileView.load(self.index, rel)
         return self._files[rel]
 
-    def _cap(self, text: str) -> str:
-        if count_tokens(text) <= self.max_output_tokens:
-            return text
-        lines = text.split("\n")
-        while lines and count_tokens("\n".join(lines) + "\n… (output truncated)") > self.max_output_tokens:
-            lines = lines[: max(1, len(lines) * 3 // 4)] if len(lines) > 1 else []
-        return "\n".join(lines) + "\n… (output truncated)"
+
+def _fit_lines(body: str, max_tokens: int) -> str:
+    if count_tokens(body) <= max_tokens:
+        return body
+    lines = body.split("\n")
+    while len(lines) > 1 and count_tokens("\n".join(lines) + TRUNCATED) > max_tokens:
+        lines = lines[: len(lines) * 3 // 4]
+    kept = "\n".join(lines)
+    while kept and count_tokens(kept + TRUNCATED) > max_tokens:  # one huge line: cut characters
+        kept = kept[: len(kept) * 3 // 4]
+    return kept + TRUNCATED
+
+
+def _relative(raw: str) -> str:
+    rel = raw.replace("\\", "/").strip()
+    while rel.startswith("./"):
+        rel = rel[2:]
+    return rel
+
+
+def _prefix(raw: object) -> str:
+    if raw is None:
+        return ""
+    if not isinstance(raw, str) or len(raw) > MAX_ARG_CHARS:
+        raise ValueError("'path_prefix' must be a short string")
+    return _relative(raw).lstrip("/")
 
 
 def _text(args: Mapping[str, Any], key: str) -> str:

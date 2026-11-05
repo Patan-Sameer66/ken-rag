@@ -4,9 +4,9 @@
 > Run `git status` first; recover any uncommitted work before new tasks. Update this file in the same commit as every task.
 
 ## Current
-- **Phase:** P0-P6a, P8, P10 done; P6b deferred (HUMAN-GATE); P7 built, waiting on its HUMAN-GATE. Next: **P9 `ken ask`**, then P11.
-- **Last finished task:** P9 `ken ask` implemented (541 tests).
-- **Next task:** P9 review, then P11 `ken chat` TUI. P7 tag after user's HUMAN-GATE.
+- **Phase:** P0-P6a, P8, P9, P10 done; P6b deferred (HUMAN-GATE); P7 built, waiting on its HUMAN-GATE. Next: **P11 `ken chat`**.
+- **Last finished task:** P9 `ken ask` + review fixes (550 tests).
+- **Next task:** P11.1 `ken chat` Textual TUI (see plan). P7 tag after user's HUMAN-GATE.
   - User priority: build the complete v1 first; real runtime testing later.
   - Embedder model not pulled yet (`ollama pull nomic-embed-text`) - user will do it or ask before P4.
 - **Blockers / notes:** Ollama installed but not running (`ollama serve`). `uv` network calls need `UV_SYSTEM_CERTS=1`. No `gh` CLI (local git only). Docker image `docker/Dockerfile.clean` written but not built yet (built in P12a).
@@ -30,7 +30,7 @@
 | P6b | Dataset + run + DECISION (gate, HUMAN) | P6a | waiting on user (deferred) | |
 | P7 | `ken mcp` (HUMAN check at end) | P6b | built, waiting on user (HUMAN-GATE) | |
 | P8 | Context builder + reranker | P6b | done (rerank decision deferred to P6b run) | phase-8-done |
-| P9 | `ken ask` | P8 | in progress (review) | |
+| P9 | `ken ask` | P8 | done (manual model check pending) | phase-9-done |
 | P10 | `ken setup` + `ken model` | P6b | done | phase-10-done |
 | P11 | `ken chat` TUI | P9 | todo | |
 | P12a | Docker scenarios + network-block | P7, P10, P11 | todo | |
@@ -63,11 +63,12 @@
 - Security review #2 (verification): items 2–12 verified; HIGH ReDoS bypass reopened (`"**/" + "*a*/"*8 + "**"` passed per-segment caps, 80 s/match). Fixed: also ≤6 `*` per line and ≤4 wildcard-bearing segments per line (exhaustive probe of all patterns within caps: worst ~4 ms on 40-deep paths). Remaining open, all ≤ MEDIUM: PDF wall-clock timeout; git repo-local config not neutralised beyond fsmonitor (LOW); extra_deny lowercasing alters `[A-Z]` classes (LOW); tokens > 255 chars only partly spanned (LOW).
 - Security review #3 (focused, interrupted by pause): found `*a*/*a*/*a*/` (L^3 on 255-char names). Fixed in `c1646f8`: ≤1 multi-star segment per line + per-ignore-file 2 s cumulative match budget (`BudgetedSpec`; disabling only re-includes repo files, built-in deny list never budgeted). No CRITICAL/HIGH open → tagged per user rule. **Deferred to P12b security pass:** PDF wall-clock timeout, git repo-local config neutralisation, extra_deny `[A-Z]` lowercasing, >255-char token spans.
 
-### P9 (in progress)
+### P9 (done; manual model check pending)
 - `answer/prompt.py` (grounded + agent system prompts, `plan_budget`: answer reserve, system+question, repo map 15% on first question, rest context), `answer/oneshot.py` (`prepare` -> search k=8 -> `build_context` -> messages; `stream_answer`), `answer/agent.py` (`run_agent`, MAX_STEPS=6, <=3 calls/turn, cap -> `final_messages` + FINAL_NUDGE streamed without tools), `answer/tools.py` (`ToolBox`: search, find_symbol, read_lines, grep), `answer/citations.py` (`Source`, `check` -> invalid `[n]`, unverified backticked identifiers, uncited), `cli/commands/ask.py` (Rich Live markdown, first-token latency, sources list, warnings).
 - **Tool confinement by construction:** read_lines/grep serve the INDEXED text only (`FileView` over LanceDB rows), never disk: `..`, absolute, drive paths rejected; path must be in files.json AND pass the serve-time `ServeGuard`; secret scan on read output. grep = literal case-insensitive LIKE over chunk text (no regex -> no ReDoS; no ripgrep needed).
 - `SearchResult.page_end` added -> pdf citations `doc.pdf p.12–13`; notebooks `nb.ipynb cell 4 (lines a-b)`.
 - Model without tools (`/api/show` capabilities) -> one-shot automatically.
+- Review (python-reviewer) -> 0 CRITICAL, 2 HIGH, 8 MEDIUM, all fixed: agent conversation now capped to (num_ctx - reserve) x 0.9 (each tool result gets its share of the free tokens; < 400 free -> stop and answer), `plan_budget` gets the same 10% estimate margin; grep re-scans every line for secrets, filters `path_prefix` in SQL before the row limit, never aborts on DB errors; citation parsing ignores code blocks, inline code, `arr[1]`, links `[1](url)` and `[0]`, expands `[1, 3-5]`, word-boundary identifier check; a "not found" answer is not flagged uncited; sources register the capped body (= what the model saw), dedup includes body; read_lines refuses PDFs (cite pages via search), grep labels PDF hits "text lines"; malformed `_raw` args get a hint; tools catch every exception; empty model answer -> final nudge; >3 calls per turn are reported; streaming is throttled + transient with one final Markdown print, partial answer printed if the stream breaks; no embedder leak if `create_llm` fails.
 - **Manual check pending (needs Ollama + models):** `ken ask` on this repo with qwen2.5:3b and an 8B model; record answer quality/latency here.
 
 ### P10 (done)

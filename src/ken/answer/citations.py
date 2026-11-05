@@ -2,7 +2,8 @@
 
 ken renders citations itself (`file:lines symbol`, `doc.pdf p.3-4`, `nb.ipynb cell 4 (...)`); the model only
 writes `[n]`. The post-check flags numbers that do not exist and `inline code` identifiers in a citing line
-that appear in none of the cited sources (likely hallucinated names).
+that appear in none of the cited sources (likely hallucinated names). Code (fenced blocks, inline spans),
+indexing like `arr[1]` and markdown links `[1](url)` are not citations.
 """
 
 from __future__ import annotations
@@ -12,10 +13,13 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from ken.answer.context import ContextPack
+from ken.answer.prompt import NOT_FOUND
 
-_CITE = re.compile(r"\[(\d{1,3})(?:\s*[,–-]\s*(\d{1,3}))*\]")
+# [n] / [1, 3] / [2-4]; not `arr[1]` / `x][1]` (preceded by word char or bracket), not links `[1](url)` / `[1][2]`.
+_CITE = re.compile(r"(?<![\w\])\[])\[(\d{1,3}(?:\s*[,–-]\s*\d{1,3})*)\](?![(\[])")
 _NUM = re.compile(r"\d{1,3}")
 _CODE = re.compile(r"`([^`\n]{1,80})`")
+_FENCE = re.compile(r"^\s*(```|~~~)")
 _IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:[.:]{1,2}[A-Za-z_][A-Za-z0-9_]*)*")
 _HEADER = re.compile(r"### \[\d+\] (.+?)(?: · .*)?$")
 MAX_RANGE = 20
@@ -38,7 +42,7 @@ class CitationReport:
     cited: tuple[Source, ...]  # in order of first citation
     invalid: tuple[int, ...]  # [n] with no such source
     unverified: tuple[tuple[int, str], ...]  # (n, identifier) not found in the cited source(s)
-    uncited: bool  # the answer cites nothing although sources were given
+    uncited: bool  # the answer cites nothing although sources were given (and did not say "not found")
 
     @property
     def ok(self) -> bool:
@@ -57,9 +61,9 @@ def check(answer: str, sources: Sequence[Source]) -> CitationReport:
     cited: list[Source] = []
     invalid: list[int] = []
     unverified: list[tuple[int, str]] = []
-    for line in answer.split("\n"):
+    for line in _prose_lines(answer):
         line_sources = []
-        for n in cited_numbers(line):
+        for n in cited_numbers(_CODE.sub(" ", line)):
             source = by_number.get(n)
             if source is None:
                 if n not in invalid:
@@ -78,25 +82,35 @@ def check(answer: str, sources: Sequence[Source]) -> CitationReport:
         cited=tuple(cited),
         invalid=tuple(sorted(invalid)),
         unverified=tuple(unverified),
-        uncited=bool(sources) and not cited and not invalid,
+        uncited=bool(sources) and not cited and not invalid and NOT_FOUND not in answer.lower(),
     )
 
 
 def cited_numbers(text: str) -> list[int]:
-    """Numbers in `[1]`, `[1, 3]`, `[2-4]` (ranges expanded, at most MAX_RANGE wide)."""
+    """Numbers in `[1]`, `[1, 3]`, `[2-4]`, `[1, 3-5]` (ranges expanded, at most MAX_RANGE wide)."""
     out: list[int] = []
     for match in _CITE.finditer(text):
-        group = match.group(0)
-        numbers = [int(n) for n in _NUM.findall(group)]
-        ranged = ("-" in group or "–" in group) and len(numbers) == 2
-        if ranged and 0 < numbers[1] - numbers[0] <= MAX_RANGE:
-            numbers = list(range(numbers[0], numbers[1] + 1))
-        out.extend(n for n in numbers if n not in out)
+        for item in match.group(1).split(","):
+            bounds = [int(n) for n in _NUM.findall(item)]
+            if len(bounds) == 2 and 0 < bounds[1] - bounds[0] <= MAX_RANGE:
+                bounds = list(range(bounds[0], bounds[1] + 1))
+            out.extend(n for n in bounds if n > 0 and n not in out)
     return out
 
 
 def render_sources(report: CitationReport) -> list[str]:
     return [f"[{s.number}] {s.label}" for s in report.cited]
+
+
+def _prose_lines(answer: str) -> list[str]:
+    """Lines outside fenced code blocks (`x[1]` inside code is indexing, not a citation)."""
+    lines, in_fence = [], False
+    for line in answer.split("\n"):
+        if _FENCE.match(line):
+            in_fence = not in_fence
+        elif not in_fence:
+            lines.append(line)
+    return lines
 
 
 def _identifiers(line: str) -> list[str]:
@@ -113,8 +127,10 @@ def _camel(token: str) -> bool:
 
 
 def _mentions(body: str, ident: str) -> bool:
+    if ident in body:
+        return True
     leaf = re.split(r"[.:]+", ident)[-1]
-    return ident in body or leaf in body
+    return re.search(rf"(?<![A-Za-z0-9_]){re.escape(leaf)}(?![A-Za-z0-9_])", body) is not None
 
 
 def _block_location(text: str, fallback: str) -> str:

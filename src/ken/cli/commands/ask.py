@@ -38,12 +38,14 @@ def ask(
     settings = app.settings
     index = Index.open(app.root, settings)
     embedder = create_embedder(settings)
-    llm = create_llm(settings)
     try:
-        text, sources = answer(index, embedder, llm, settings, question.strip(), agentic=agentic)
+        llm = create_llm(settings)
+        try:
+            text, sources = answer(index, embedder, llm, settings, question.strip(), agentic=agentic)
+        finally:
+            llm.close()
     finally:
         getattr(embedder, "close", lambda: None)()
-        llm.close()
     render_citations(check(text, sources))
 
 
@@ -70,16 +72,30 @@ def answer(
 
 
 def stream_markdown(tokens: Iterable[str]) -> str:
+    """Live preview while tokens arrive (throttled, transient), then the final Markdown printed once.
+
+    If the stream fails midway, the partial answer is still printed before the error propagates.
+    """
     out = log.console()
     started = time.perf_counter()
     first: float | None = None
-    text = ""
-    with Live(Markdown(""), console=out, refresh_per_second=LIVE_REFRESH_PER_S, vertical_overflow="visible") as live:
-        for piece in tokens:
-            if first is None:
-                first = time.perf_counter() - started
-            text += piece
-            live.update(Markdown(text))
+    text, shown_at = "", 0.0
+    try:
+        with Live(Markdown(""), console=out, transient=True, vertical_overflow="crop") as live:
+            for piece in tokens:
+                now = time.perf_counter()
+                if first is None:
+                    first = now - started
+                text += piece
+                if now - shown_at >= 1 / LIVE_REFRESH_PER_S:  # re-render markdown at most N times/s
+                    live.update(Markdown(text))
+                    shown_at = now
+    except KenError:
+        if text:
+            out.print(Markdown(text))
+            out.print("[yellow]! the answer was interrupted[/]")
+        raise
+    out.print(Markdown(text))
     if first is not None:
         out.print(f"[dim]first token {first * 1000:.0f} ms · total {time.perf_counter() - started:.1f} s[/]")
     return text
