@@ -51,8 +51,12 @@ def search(
     config: SearchSettings | None = None,
     snippet_lines: int = 40,
     snippet_chars: int = 1500,
+    mode: str = "hybrid",
 ) -> SearchResponse:
-    """Top-k chunks for `query`. Works keyword-only (degraded) when the embedder is unavailable."""
+    """Top-k chunks for `query`. Works keyword-only (degraded) when the embedder is unavailable.
+
+    `mode` = "vector" | "fts" restricts retrieval to one side (used by the eval harness).
+    """
     log_query(_log, query)
     filters = filters or SearchFilters()
     candidates = config.candidates if config else DEFAULT_CANDIDATES
@@ -62,8 +66,10 @@ def search(
     plan = plan_query(query)
     where = where_clause(filters)
     notes: list[str] = []
-    vector_rows, degraded = _vector_side(index, embedder, query, where, candidates, notes)
-    fts_rows = _fts_side(index, plan, where, candidates, notes)
+    vector_rows, degraded = (
+        ([], False) if mode == "fts" else _vector_side(index, embedder, query, where, candidates, notes)
+    )
+    fts_rows = [] if mode == "vector" else _fts_side(index, plan, where, candidates, notes)
     fused = _fuse(vector_rows, fts_rows, plan, rrf_k)
     ranked = [c for c in fused if _path_ok(c.row["rel_path"], filters.path_glob)]
     ranked = _dedupe(sorted(ranked, key=lambda c: c.score, reverse=True))[: max(1, k)]

@@ -1,0 +1,212 @@
+"""Run a dataset across configs (embedder x retrieval mode x chunking x headers) plus the grep baseline."""
+
+from __future__ import annotations
+
+import dataclasses
+import shutil
+import subprocess
+import time
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from ken import __version__
+from ken.config import Settings
+from ken.errors import KenError
+from ken.eval.baselines import grep_ranking
+from ken.eval.dataset import Dataset, Question
+from ken.eval.metrics import Hit, Scores, file_ranking, first_hit_rank, median_ms, score
+from ken.models.cache import CachedEmbedder, EmbeddingCache
+from ken.models.embedder import Embedder, create_embedder
+from ken.paths import global_cache_dir, ken_dir
+from ken.search.hybrid import search
+from ken.setup.hardware import detect_hardware
+from ken.store.indexer import add_folder
+
+MODES = ("hybrid", "vector", "fts", "grep")
+TOP_K = 10
+GIT_TIMEOUT_S = 600
+EmbedderFactory = Callable[[Settings], Embedder]
+ProgressFn = Callable[[str], None]
+
+
+@dataclass(frozen=True)
+class EvalConfig:
+    embedder: str
+    mode: str
+    chunking: str = "treesitter"
+    headers: bool = True
+
+    @property
+    def label(self) -> str:
+        if self.mode == "grep":
+            return "ripgrep baseline"
+        return f"{self.mode} | {self.embedder} | {self.chunking}{'' if self.headers else ' | no headers'}"
+
+
+@dataclass(frozen=True)
+class ConfigResult:
+    config: EvalConfig
+    file_scores: Scores
+    symbol_scores: Scores | None
+    by_type: dict[str, Scores]
+    median_query_ms: float
+    build_seconds: float | None
+    index_mb: float | None
+    misses: tuple[str, ...]  # question ids with no file hit in the top 10
+
+
+@dataclass(frozen=True)
+class EvalRun:
+    dataset: str
+    commit: str | None
+    ken_version: str
+    hardware: str
+    questions: int
+    results: tuple[ConfigResult, ...] = field(default_factory=tuple)
+
+
+def run_eval(
+    dataset: Dataset,
+    settings: Settings,
+    configs: Sequence[EvalConfig],
+    *,
+    embedder_factory: EmbedderFactory = create_embedder,
+    cache_dir: Path | None = None,
+    progress: ProgressFn | None = None,
+) -> EvalRun:
+    say = progress or (lambda message: None)
+    base = cache_dir or global_cache_dir() / "eval"
+    work = _working_copy(prepare_repo(dataset, base, say), base / "work" / dataset.name)
+    hw = detect_hardware()
+    results = []
+    with EmbeddingCache(base / "embeddings.sqlite") as cache:
+        for config in configs:
+            say(f"running {config.label}")
+            run = _run_grep if config.mode == "grep" else _run_ken
+            results.append(run(config, dataset, work, settings, embedder_factory, cache))
+    return EvalRun(
+        dataset=dataset.name,
+        commit=dataset.commit,
+        ken_version=__version__,
+        hardware=f"{hw.ram_gb} GB RAM, GPU {hw.vram_gb or 0} GB{', Apple Silicon' if hw.apple_silicon else ''}",
+        questions=len(dataset.questions),
+        results=tuple(results),
+    )
+
+
+def prepare_repo(dataset: Dataset, base: Path, say: ProgressFn) -> Path:
+    """Local `repo_path`, or a shallow clone of `repo_url` at the pinned commit (cached)."""
+    if dataset.repo_path is not None:
+        if not dataset.repo_path.is_dir():
+            raise KenError(f"Eval repo_path {dataset.repo_path} does not exist.")
+        return dataset.repo_path
+    assert dataset.repo_url and dataset.commit
+    target = base / "repos" / f"{dataset.name}-{dataset.commit[:12]}"
+    if (target / ".git").is_dir() and _git(target, "rev-parse", "HEAD").startswith(dataset.commit):
+        return target
+    say(f"cloning {dataset.repo_url} @ {dataset.commit[:12]}")
+    shutil.rmtree(target, ignore_errors=True)
+    target.mkdir(parents=True)
+    _git(target, "init", "-q")
+    _git(target, "remote", "add", "origin", dataset.repo_url)
+    _git(target, "fetch", "-q", "--depth", "1", "origin", dataset.commit)
+    _git(target, "checkout", "-q", "--detach", "FETCH_HEAD")
+    return target
+
+
+def _run_ken(
+    config: EvalConfig,
+    dataset: Dataset,
+    work: Path,
+    settings: Settings,
+    factory: EmbedderFactory,
+    cache: EmbeddingCache,
+) -> ConfigResult:
+    tuned = dataclasses.replace(
+        settings,
+        embed=dataclasses.replace(settings.embed, model=config.embedder),
+        chunk=dataclasses.replace(settings.chunk, strategy=config.chunking, use_headers=config.headers),
+    )
+    shutil.rmtree(ken_dir(work), ignore_errors=True)  # every config builds its own index from scratch
+    inner = factory(tuned)
+    embedder = CachedEmbedder(inner, cache)
+    try:
+        started = time.perf_counter()
+        index, _ = add_folder(work, tuned, embedder)
+        build = time.perf_counter() - started
+        query_embedder = None if config.mode == "fts" else embedder
+        rankings, timings = {}, []
+        for question in dataset.questions:
+            t0 = time.perf_counter()
+            response = search(index, query_embedder, question.text, k=TOP_K, mode=config.mode, config=tuned.search)
+            timings.append(time.perf_counter() - t0)
+            rankings[question.id] = [(r.rel_path, r.symbol) for r in response.results]
+    finally:
+        getattr(inner, "close", lambda: None)()
+    size = _dir_mb(index.directory)
+    return _summarise(config, dataset.questions, rankings, timings, build, size, symbol_level=True)
+
+
+def _run_grep(
+    config: EvalConfig, dataset: Dataset, work: Path, settings: Settings, _f: EmbedderFactory, _c: EmbeddingCache
+) -> ConfigResult:
+    rankings, timings = {}, []
+    for question in dataset.questions:
+        t0 = time.perf_counter()
+        rankings[question.id] = grep_ranking(work, settings, question.text, TOP_K)
+        timings.append(time.perf_counter() - t0)
+    return _summarise(config, dataset.questions, rankings, timings, None, None, symbol_level=False)
+
+
+def _summarise(
+    config: EvalConfig,
+    questions: Sequence[Question],
+    rankings: dict[str, list[Hit]],
+    timings: list[float],
+    build: float | None,
+    size: float | None,
+    *,
+    symbol_level: bool,
+) -> ConfigResult:
+    file_ranks = {q.id: first_hit_rank(file_ranking(rankings[q.id]), q, symbol_level=False) for q in questions}
+    by_type: dict[str, Scores] = {}
+    for kind in sorted({q.type for q in questions}):
+        by_type[kind] = score([file_ranks[q.id] for q in questions if q.type == kind])
+    symbol = score([first_hit_rank(rankings[q.id], q, symbol_level=True) for q in questions]) if symbol_level else None
+    return ConfigResult(
+        config=config,
+        file_scores=score(list(file_ranks.values())),
+        symbol_scores=symbol,
+        by_type=by_type,
+        median_query_ms=median_ms(timings),
+        build_seconds=round(build, 2) if build is not None else None,
+        index_mb=size,
+        misses=tuple(qid for qid, rank in file_ranks.items() if rank is None),
+    )
+
+
+def _working_copy(source: Path, target: Path) -> Path:
+    """Index a copy, never the user's checkout (eval must not write `.ken/` into their repo)."""
+    shutil.rmtree(target, ignore_errors=True)
+    shutil.copytree(source, target, ignore=shutil.ignore_patterns(".git", ".ken"), symlinks=True)
+    return target
+
+
+def _git(cwd: Path, *args: str) -> str:
+    if shutil.which("git") is None:
+        raise KenError("The eval needs git to fetch the dataset repo.", "Install git or use `repo_path:`.")
+    try:
+        done = subprocess.run(
+            ["git", *args], cwd=cwd, capture_output=True, text=True, timeout=GIT_TIMEOUT_S, check=False
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise KenError(f"git {' '.join(args)} failed: {exc}") from exc
+    if done.returncode != 0:
+        raise KenError(f"git {' '.join(args)} failed: {done.stderr.strip()[:300]}")
+    return done.stdout.strip()
+
+
+def _dir_mb(path: Path) -> float:
+    total = sum(p.stat().st_size for p in path.rglob("*") if p.is_file())
+    return round(total / 1_000_000, 2)
