@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from contextlib import ExitStack
+
 import typer
 
 from ken.cli.context import get_app_context
@@ -21,13 +23,10 @@ def chat(ctx: typer.Context) -> None:
         raise NoIndex("No ken index here or in any parent folder.")
     settings = app.settings
     index = Index.open(app.root, settings)
-    embedder = create_embedder(settings)
-    try:
+    with ExitStack() as stack:
+        embedder = create_embedder(settings)
+        stack.callback(getattr(embedder, "close", lambda: None))
         llm = create_llm(settings)
-        try:
-            llm.info()  # fail fast (Ollama down / model not pulled) before the full-screen UI opens
-            ChatApp(ChatSession(index, embedder, llm, settings)).run()
-        finally:
-            llm.close()
-    finally:
-        getattr(embedder, "close", lambda: None)()
+        stack.callback(llm.close)
+        llm.info()  # fail fast (Ollama down / model not pulled) before the full-screen UI opens
+        ChatApp(ChatSession(index, embedder, llm, settings)).run()

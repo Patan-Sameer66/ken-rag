@@ -4,9 +4,9 @@
 > Run `git status` first; recover any uncommitted work before new tasks. Update this file in the same commit as every task.
 
 ## Current
-- **Phase:** P0-P6a, P8, P9, P10 done; P6b deferred (HUMAN-GATE); P7 built, waiting on its HUMAN-GATE. Next: **P11 `ken chat`**.
-- **Last finished task:** P11 `ken chat` implemented (555 tests).
-- **Next task:** P11 review, then P12a (Docker scenarios + network-block; needs P7 tag -> HUMAN-GATE). P7 tag after user's HUMAN-GATE.
+- **Phase:** P0-P6a, P8-P11 done; P6b deferred (HUMAN-GATE); P7 built, waiting on its HUMAN-GATE. Next: **P12a** (blocked until P7 is tagged).
+- **Last finished task:** P11 `ken chat` + review fixes (570 tests).
+- **Next task:** P12a Docker scenarios + network-block -- depends on P7 (HUMAN-GATE: user Claude Code check), P10, P11. P7 tag after user's HUMAN-GATE.
   - User priority: build the complete v1 first; real runtime testing later.
   - Embedder model not pulled yet (`ollama pull nomic-embed-text`) - user will do it or ask before P4.
 - **Blockers / notes:** Ollama installed but not running (`ollama serve`). `uv` network calls need `UV_SYSTEM_CERTS=1`. No `gh` CLI (local git only). Docker image `docker/Dockerfile.clean` written but not built yet (built in P12a).
@@ -32,7 +32,7 @@
 | P8 | Context builder + reranker | P6b | done (rerank decision deferred to P6b run) | phase-8-done |
 | P9 | `ken ask` | P8 | done (manual model check pending) | phase-9-done |
 | P10 | `ken setup` + `ken model` | P6b | done | phase-10-done |
-| P11 | `ken chat` TUI | P9 | in progress (review) | |
+| P11 | `ken chat` TUI | P9 | done (manual model check pending) | phase-11-done |
 | P12a | Docker scenarios + network-block | P7, P10, P11 | todo | |
 | P12b | Vagrant VMs + security (HUMAN) | P12a | todo | |
 | P13a | Agent-cost bench (HUMAN, paid) | P12b | todo | |
@@ -63,11 +63,13 @@
 - Security review #2 (verification): items 2–12 verified; HIGH ReDoS bypass reopened (`"**/" + "*a*/"*8 + "**"` passed per-segment caps, 80 s/match). Fixed: also ≤6 `*` per line and ≤4 wildcard-bearing segments per line (exhaustive probe of all patterns within caps: worst ~4 ms on 40-deep paths). Remaining open, all ≤ MEDIUM: PDF wall-clock timeout; git repo-local config not neutralised beyond fsmonitor (LOW); extra_deny lowercasing alters `[A-Z]` classes (LOW); tokens > 255 chars only partly spanned (LOW).
 - Security review #3 (focused, interrupted by pause): found `*a*/*a*/*a*/` (L^3 on 255-char names). Fixed in `c1646f8`: ≤1 multi-star segment per line + per-ignore-file 2 s cumulative match budget (`BudgetedSpec`; disabling only re-includes repo files, built-in deny list never budgeted). No CRITICAL/HIGH open → tagged per user rule. **Deferred to P12b security pass:** PDF wall-clock timeout, git repo-local config neutralisation, extra_deny `[A-Z]` lowercasing, >255-char token spans.
 
-### P11 (in progress)
+### P11 (done; manual model check pending)
 - `tui/session.py` (`ChatSession`: `needs_rewrite` heuristic -> LLM follow-up rewrite to a standalone query (skipped for standalone questions, spec v3 B.9); `ask` = one-shot `prepare` with repo map on the first turn only + streamed answer + citation check; `search` for /search). `tui/app.py` (`ChatApp`: scrollback, `ChatInput` multi-line TextArea - Enter sends, Shift+Enter/Ctrl+N newline, Up/Down history on first/last line; answer in a thread worker, markdown re-rendered <= ~12x/s; spinner until first token; "first token N ms · total S s"; "↳ searching for: <rewrite>"; collapsible Sources; citation warnings; /exit /clear /sources /search /help; Ctrl+L clear). All text widgets `markup=False` (answers contain `[n]`).
 - Gotcha: TextArea already has `.history` (undo stack) -> input history is `ChatInput.sent`.
 - `ken chat` calls `llm.info()` before opening the UI (Ollama down / model missing fails in the terminal, not inside the TUI). Chat uses the one-shot path (streams); agentic tool loop stays in `ken ask`.
 - Pilot tests (`tests/unit/tui/test_chat.py`, FakeLLM): streaming N tokens, latency label, collapsible sources, follow-up rewrite shown, standalone not rewritten, up/down history, every slash command.
+- Review (python-reviewer) -> 0 CRITICAL, 3 HIGH, 8 MEDIUM, fixed: worker catches every exception (busy never sticks; partial answer kept); quitting (/exit, Ctrl+Q) sets `closing` -> next token raises `_Cancelled`, generator closed (HTTP stream released), late UI updates dropped; quit is a priority **Ctrl+Q** (TextArea owns Ctrl+C = copy); text sent while busy stays in the input; Ctrl+J also inserts a newline; answer Markdown `open_links=False` (LLM/indexed-content links never open); rewrite prompt wraps history in `<history>` marked untrusted, strips `<think>` blocks; heuristic: referring words (it/that/they...) or <= 3 words without an identifier -> rewrite, identifier questions stand alone; latency measured after the rewrite (rewrite time shown separately); Up stashes the draft, Down restores it; `ken chat` cleanup via ExitStack. Regression tests in `tests/unit/tui/test_chat_robustness.py`. **Open (LOW):** full Markdown re-render per update (O(n^2) on very long answers; throttled to ~12/s); multi-line paste on terminals without bracketed paste submits at the first newline; chat answers see only the rewritten question (no conversation history in the answer prompt, by design).
+- **Manual check pending:** `ken chat` with a real model (typing feel, Windows Terminal key handling).
 
 ### P9 (done; manual model check pending)
 - `answer/prompt.py` (grounded + agent system prompts, `plan_budget`: answer reserve, system+question, repo map 15% on first question, rest context), `answer/oneshot.py` (`prepare` -> search k=8 -> `build_context` -> messages; `stream_answer`), `answer/agent.py` (`run_agent`, MAX_STEPS=6, <=3 calls/turn, cap -> `final_messages` + FINAL_NUDGE streamed without tools), `answer/tools.py` (`ToolBox`: search, find_symbol, read_lines, grep), `answer/citations.py` (`Source`, `check` -> invalid `[n]`, unverified backticked identifiers, uncited), `cli/commands/ask.py` (Rich Live markdown, first-token latency, sources list, warnings).
