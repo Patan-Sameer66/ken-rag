@@ -1,7 +1,11 @@
 """Tool logic behind `ken mcp`, independent of the MCP SDK (unit-testable with fakes).
 
-One `KenService` per server process. Calls are serialized by a lock (the SDK runs sync tools in worker
-threads). The index is opened lazily and re-resolved on every call, so a server started before
+One `KenService` per server process; the SDK runs sync tools in worker threads. Two locks:
+- `_lock` (short): service state and every read of the shared reader `Index` (incl. its `ken reindex` swap).
+- `_refresh_lock`: held by the one call that is re-indexing changed files (Ollama embedding, PDF parsing),
+  outside `_lock`. Other calls never wait for it: they answer from the current index with an
+  "index updating" note. The refresh writes through its own `Index` (see `freshness.refresh`).
+The index is opened lazily and re-resolved on every call, so a server started before
 `ken add .` starts working as soon as the index exists, and follows `ken reindex` switches.
 """
 
@@ -65,6 +69,7 @@ class KenService:
         self._settings_loader = settings_loader
         self._check_interval_s = check_interval_s
         self._lock = threading.Lock()
+        self._refresh_lock = threading.Lock()
         self._index: Index | None = None
         self._settings: Settings | None = None
         self._embedder: Embedder | None = None
@@ -85,11 +90,13 @@ class KenService:
     ) -> ToolOutput:
         query = _clean_query(query)
         filters = SearchFilters(lang=_opt(lang), path_glob=_opt(path_glob), symbol_type=_symbol_type(symbol_type))
+        notes: list[str] = []
         with self._lock:
             index, settings = self._open()
-            notes: list[str] = []
             embedder = self._search_embedder(index, settings, notes)
-            outcome = self._freshen(index, settings, embedder, allow_write=True)
+        outcome = self._freshen(index, settings, embedder, allow_write=True)
+        with self._lock:
+            index, settings = self._open()  # follow a switch that happened meanwhile
             response = hybrid_search(
                 index,
                 embedder,
@@ -114,7 +121,9 @@ class KenService:
         kind = _symbol_type(symbol_type)
         with self._lock:
             index, settings = self._open()
-            outcome = self._freshen(index, settings, None, allow_write=False)
+        outcome = self._freshen(index, settings, None, allow_write=False)
+        with self._lock:
+            index, settings = self._open()
             found = find_symbol(
                 index,
                 wanted,
@@ -210,19 +219,43 @@ class KenService:
     def _freshen(
         self, index: Index, settings: Settings, embedder: Embedder | None, *, allow_write: bool
     ) -> RefreshOutcome:
-        now = time.monotonic()
-        if now - self._last_check < self._check_interval_s:
-            return dataclasses.replace(self._last_outcome, refreshed=0, error=None)
+        """Stale check + small re-index, at most one at a time; callers must NOT hold `_lock`."""
+        recent = self._recent_outcome()
+        if recent is not None:
+            return recent
+        if not self._refresh_lock.acquire(blocking=False):  # another tool call is refreshing: don't wait
+            with self._lock:
+                return RefreshOutcome(stale=self._last_outcome.stale, updating=True)
+        try:
+            recent = self._recent_outcome()  # a refresh may have finished between the check and the acquire
+            if recent is not None:
+                return recent
+            outcome = self._refresh(index, settings, embedder, allow_write=allow_write)
+            with self._lock:
+                self._last_check = time.monotonic()
+                self._last_outcome = outcome
+                self._guard = None  # ignore files may have changed too
+            return outcome
+        finally:
+            self._refresh_lock.release()
+
+    def _recent_outcome(self) -> RefreshOutcome | None:
+        with self._lock:
+            if time.monotonic() - self._last_check < self._check_interval_s:
+                return dataclasses.replace(self._last_outcome, refreshed=0, error=None)
+            return None
+
+    def _refresh(
+        self, index: Index, settings: Settings, embedder: Embedder | None, *, allow_write: bool
+    ) -> RefreshOutcome:
         writer = embedder if allow_write and self._auto_refresh_on(settings) else None  # None = report only
         try:
-            outcome = refresh(index, settings, writer, settings.mcp.auto_refresh_max_files)
+            return refresh(index, settings, writer, settings.mcp.auto_refresh_max_files)
         except (OSError, ValueError, RuntimeError, KenError) as exc:  # a failed check never fails the search
             _log.warning("stale check failed: %s", exc)
-            outcome = RefreshOutcome(stale=self._last_outcome.stale, error="could not check for changed files.")
-        self._last_check = time.monotonic()
-        self._last_outcome = outcome
-        self._guard = None  # ignore files may have changed too
-        return outcome
+            with self._lock:
+                stale = self._last_outcome.stale
+            return RefreshOutcome(stale=stale, error="could not check for changed files.")
 
     def _guard_now(self, index: Index, settings: Settings) -> ServeGuard:
         if self._guard is None:
@@ -259,6 +292,8 @@ def _freshness_notes(outcome: RefreshOutcome, withheld: int) -> list[str]:
         notes.append(f"Re-indexed {outcome.refreshed} changed file(s) before answering.")
     if outcome.locked:
         notes.append("The index is being updated by another ken process; results may be slightly outdated.")
+    elif outcome.updating:
+        notes.append("The index is updating (changed files are being re-indexed); results may be slightly outdated.")
     elif outcome.stale:
         notes.append(
             f"{outcome.stale} file(s) changed since the last index; results may be outdated. "
@@ -276,5 +311,5 @@ def _search_data(response: SearchResponse, outcome: RefreshOutcome) -> dict[str,
     for item in data["results"]:
         item.pop("explain", None)
     data["refreshed_files"] = outcome.refreshed
-    data["index_updating"] = outcome.locked
+    data["index_updating"] = outcome.locked or outcome.updating
     return data
