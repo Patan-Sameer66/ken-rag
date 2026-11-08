@@ -1,1 +1,107 @@
-# ken-rag
+# ken
+
+**Semantic code search that lives in your terminal — and in your AI agent. Local, private, zero setup.**
+
+ken indexes a codebase (code, Markdown, PDFs, notebooks) on your machine and finds things by *meaning*
+and by *name*: "where are retries handled" lands on the function even when it is called `with_backoff`.
+Use it from the terminal, ask a local LLM about your code, or give Claude Code / Cursor a `ken_search`
+tool so your agent stops grepping blind. Nothing leaves your machine: models run in
+[Ollama](https://ollama.com), and the only network connection ken makes is to that Ollama host.
+
+<!-- DEMO: docs/demos/search.gif (record with `vhs docs/demos/search.tape`) -->
+
+## Install
+
+```bash
+uv tool install ken-rag
+ken setup
+```
+
+`ken setup` checks Ollama, picks a model for your RAM/GPU, offers to download it, and offers to register
+ken with Claude Code. It never installs or registers anything without asking.
+
+## Use it
+
+```bash
+cd your-project
+ken add .                              # index (incremental; keyword search works before embedding finishes)
+ken search "where are retries handled" # hybrid semantic + keyword search, cited path:lines, no LLM
+ken ask "how are config files merged?" # grounded answer from a local LLM, with [n] citations
+ken chat                               # full-screen chat (/search, /sources, /clear, /exit)
+ken status                             # what changed since the last index (git-status style)
+```
+
+### With Claude Code (MCP)
+
+```bash
+claude mcp add ken -- ken mcp
+```
+
+Claude Desktop / Cursor:
+
+```json
+{ "mcpServers": { "ken": { "command": "ken", "args": ["mcp"] } } }
+```
+
+Tools: `ken_search` (meaning + keywords), `ken_find_symbol` (definitions by name, no model call),
+`ken_status`. All read-only. Small edits are re-indexed automatically before a search; if Ollama is down,
+search falls back to keyword results and says so.
+
+## How it works
+
+- **Chunking** by syntax tree (tree-sitter: Python, JavaScript, TypeScript/TSX, Go, Rust, Java, C, C++,
+  Ruby, PHP) — functions, methods, classes; prose by headings; PDFs by page; notebooks by cell. Each chunk
+  is embedded with a small header (path, symbol, signature, relevant imports).
+- **Hybrid retrieval** — vector search + full-text search fused with weighted reciprocal rank fusion,
+  exact-symbol boosts, identifier-aware query weighting. Optional cross-encoder rerank.
+- **Answers** — small-to-big context (the hit plus its enclosing class/file outline), a repo map on the first
+  question, an agentic tool loop (`search`, `find_symbol`, `read_lines`, `grep` — all served from the index,
+  max 6 steps), and a post-check that flags citations that do not exist or name code that is not in the source.
+- **Storage** — LanceDB in `.ken/` inside your project. Incremental by content hash; `ken reindex` rebuilds
+  and switches atomically.
+
+## Privacy and safety
+
+- The index lives in `<project>/.ken/`; config in your user config dir. ken writes nowhere else.
+- No telemetry. The only outbound connection is to the Ollama host. This is tested: a network-block test
+  runs the full `add → search → ask` flow with every other connection forbidden
+  (`tests/integration/test_network_block.py`).
+- Secrets: a built-in deny list (`.env*`, keys, credentials files…) applies before `.gitignore`; chunks
+  matching key patterns are dropped and reported in `ken status`. Search results are re-checked against the
+  current ignore rules and the secret scanner before they are shown or sent to an agent.
+- A cloned repository cannot redirect ken: a project `.ken/config.toml` may only point Ollama at localhost.
+- Query text is never logged unless you pass `--debug --debug-queries`.
+
+## Numbers (measured so far)
+
+Offline retrieval eval on this repository (30 hand-written questions, `eval/datasets/ken-self.yaml`;
+full table in `eval/results/ken-self-keyword-baseline.md`):
+
+| config | Recall@5 | Recall@10 | MRR | p50 query |
+|---|---:|---:|---:|---:|
+| ken, keyword-only (no embedder) | 90% | 90% | 0.69 | 13 ms |
+| grep-style keyword count baseline* | 60% | 77% | 0.32 | 172 ms |
+
+\* pure-Python fallback of the ripgrep baseline (ripgrep was not installed on the test machine).
+
+Not measured yet, and therefore not claimed: hybrid/vector numbers with real embedders, reranker gain,
+and the Claude Code with-vs-without-ken agent benchmark (`eval/agent-bench/`, results will go to
+`eval/AGENT-BENCH.md`).
+
+## Models
+
+Defaults live in `src/ken/defaults.toml` (LLM tiers by hardware) and `src/ken/models/profiles.toml`
+(embedder prompt templates). Switch with `ken model use <llm>` and `ken model embedder <model>` (the latter
+asks to reindex). In-process ONNX embedders/rerankers via `uv tool install 'ken-rag[onnx]'` and
+`ken model pull --onnx <name>` — downloads only happen when you run that command.
+
+## Development
+
+```bash
+uv sync
+uv run pytest -q                   # unit + integration tests, no Ollama or network needed
+uv run ruff check .
+scripts/run-docker-scenarios.sh    # clean-machine scenarios (Docker)
+```
+
+Python 3.10–3.13. MIT licensed.
