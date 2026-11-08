@@ -37,7 +37,11 @@ ken status                             # what changed since the last index (git-
 claude mcp add ken -- ken mcp
 ```
 
-Claude Desktop / Cursor:
+Or as a Claude Code plugin (MCP server + a skill that tells Claude when to prefer `ken_search` over grep):
+`/plugin marketplace add <this repo>` then `/plugin install ken@ken`.
+
+Cursor: [one-click install](cursor://anysphere.cursor-deeplink/mcp/install?name=ken&config=eyJjb21tYW5kIjoia2VuIiwiYXJncyI6WyJtY3AiXX0=),
+or add to the MCP config (Claude Desktop too):
 
 ```json
 { "mcpServers": { "ken": { "command": "ken", "args": ["mcp"] } } }

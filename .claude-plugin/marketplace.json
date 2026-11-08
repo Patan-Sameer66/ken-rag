@@ -1,0 +1,12 @@
+{
+  "name": "ken",
+  "description": "Local semantic code search for Claude Code: ken's MCP tools plus a skill that tells Claude when to use them.",
+  "owner": { "name": "ken-rag contributors" },
+  "plugins": [
+    {
+      "name": "ken",
+      "source": "./plugins/ken",
+      "description": "Semantic + keyword code search over a local ken index (ken_search, ken_find_symbol, ken_status). Needs `uv tool install ken-rag` and `ken add .` in the project."
+    }
+  ]
+}

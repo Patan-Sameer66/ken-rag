@@ -1,0 +1,8 @@
+{
+  "name": "ken",
+  "description": "Local, private semantic code search. Gives Claude ken_search / ken_find_symbol / ken_status over a ken index of the current project.",
+  "version": "1.0.0",
+  "author": { "name": "ken-rag contributors" },
+  "license": "MIT",
+  "keywords": ["search", "rag", "mcp", "local", "code-search"]
+}
