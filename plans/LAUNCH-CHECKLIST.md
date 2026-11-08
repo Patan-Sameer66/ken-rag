@@ -26,7 +26,12 @@ Work top to bottom; tick items here and record results in PROGRESS.md.
 ## 4. Release (P13c)
 - [ ] Python 3.14: see PROGRESS P13c note; widen `requires-python` only if the suite passed on 3.14.
 - [ ] `uvx --from dist/ken_rag-*.whl ken --help` + `ken add` on a fixture in a clean container.
-- [ ] Sanitizer findings resolved (PROGRESS P13c); decide whether `plans/`, specs and `CLAUDE.md` ship in the public repo.
+- [ ] Sanitizer (2026-11-08): **PASS WITH WARNINGS** — no real secrets (test fixtures are fake), no dangerous files. Decide:
+  - [ ] git author email on every commit is a personal Gmail -> accept, or rewrite history once with `git filter-repo --mailmap` (noreply address).
+  - [ ] local username / paths: `plans/PROGRESS.md` (home dir is a git repo note), `plans/ken-rag-build.md` (absolute project path) -> redact (history keeps them unless rewritten).
+  - [ ] host notes (antivirus brand, TLS interception, `UV_SYSTEM_CERTS`) in `CLAUDE.md` + `plans/PROGRESS.md` -> drop or generalize (the `ollama.py` docstring stays).
+  - [ ] ship or exclude `plans/`, `ken-rag-spec-v2.md`, `ken-rag-spec-v3.md`, `CLAUDE.md` (internal build logs/specs).
+  - [ ] delete stray branches (`claude/p2-ingest-*`, `worktree-agent-*`) or push only `main`; re-run the sanitizer after any rewrite.
 - [ ] Record demos (`docs/demos/README.md`); README numbers only from DECISION.md / AGENT-BENCH.md.
 - [ ] Publish the eval dataset as its own repo (needs GitHub; no `gh` on this host).
 - [ ] Remaining security items in PROGRESS (P12b "Open") reviewed.
