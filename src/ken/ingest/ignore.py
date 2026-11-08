@@ -43,6 +43,15 @@ DENY_PATTERNS: tuple[str, ...] = (
     ".pypirc",
     ".npmrc",
     ".htpasswd",
+    ".git-credentials",
+    ".dockercfg",
+    "**/.docker/config.json",
+    "kubeconfig",
+    "*.kubeconfig",
+    "**/.kube/config",
+    "**/.aws/credentials",
+    "*.ppk",  # PuTTY private keys
+    "*.asc",  # ASCII-armored PGP keys (also detached signatures: no loss)
     "*.tfstate",
     "*.tfstate.*",
     "*.tfvars",

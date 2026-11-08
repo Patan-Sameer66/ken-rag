@@ -97,6 +97,17 @@ def test_stdio_stdout_stays_clean_during_auto_refresh(repo: Path, isolated_globa
     assert status.structured_content["stale_files"] == 0
 
 
+def test_stdio_stays_clean_when_refresh_parses_a_pdf(repo: Path, isolated_global_config: Path) -> None:
+    # the PDF is parsed in a spawned child process: it must not touch the protocol stdout
+    pdf_bytes = (Path(__file__).parents[2] / "fixtures" / "ingest" / "two_pages.pdf").read_bytes()
+    (repo / "manual.pdf").write_bytes(pdf_bytes)
+    calls = [("ken_search", {"query": "page two text"}), ("ken_status", {})]
+    search, status = anyio.run(_stdio, repo, isolated_global_config, "ok", calls)
+    assert not search.is_error and search.structured_content["refreshed_files"] == 1
+    assert any(r["rel_path"] == "manual.pdf" for r in search.structured_content["results"])
+    assert status.structured_content["stale_files"] == 0
+
+
 def test_stdio_ollama_down(repo: Path, isolated_global_config: Path) -> None:
     calls = [("ken_find_symbol", {"name": "getUserToken"}), ("ken_search", {"query": "getUserToken"})]
     symbol, search = anyio.run(_stdio, repo, isolated_global_config, "down", calls)

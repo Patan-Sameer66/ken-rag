@@ -1,4 +1,4 @@
-"""Auto-refresh for `ken mcp`: cheap mtime-based stale check, small synchronous re-index under the lock.
+"""Auto-refresh for `ken mcp`: cheap mtime-based stale check, small synchronous re-index under the write lock.
 
 Never blocks an agent call on a big re-index: above `max_files` stale files the answer comes from the
 current index with a "N files stale" note. If another ken process holds the write lock, serve as is.
@@ -40,6 +40,7 @@ class RefreshOutcome:
     refreshed: int = 0  # files re-indexed by this call
     locked: bool = False  # another process is writing: served the current index
     error: str | None = None  # re-index (or its embedding step) failed; served what is on disk
+    updating: bool = False  # this server is already refreshing (other tool call): served the current index
 
 
 def detect_stale(index: Index, settings: Settings) -> StaleReport:
@@ -52,7 +53,11 @@ def detect_stale(index: Index, settings: Settings) -> StaleReport:
 
 
 def refresh(index: Index, settings: Settings, embedder: Embedder | None, max_files: int) -> RefreshOutcome:
-    """Re-index if at most `max_files` are stale; otherwise just report. `embedder=None` -> report only."""
+    """Re-index if at most `max_files` are stale; otherwise just report. `embedder=None` -> report only.
+
+    Writes go through a separate `Index` opened under the write lock: `index` (the server's reader, used by
+    concurrent tool calls) is only read here, never mutated or switched.
+    """
     stale = detect_stale(index, settings)
     if stale.count == 0:
         return RefreshOutcome(stale=0)
@@ -61,8 +66,9 @@ def refresh(index: Index, settings: Settings, embedder: Embedder | None, max_fil
     started = time.perf_counter()
     try:
         with write_lock(index.root, timeout_s=LOCK_WAIT_S):
-            index.reopen_if_switched()  # a `ken reindex` may have switched dirs before we got the lock
-            report = index_folder(index, settings, embedder)
+            # fresh meta: a `ken reindex` may have switched dirs before we got the lock
+            writer = Index.open(index.root, settings, check_embedder=False)
+            report = index_folder(writer, settings, embedder)
     except IndexLocked:
         return RefreshOutcome(stale=stale.count, locked=True)
     except KenError as exc:  # details stay in the debug log: messages may carry absolute paths
