@@ -241,3 +241,37 @@ def test_long_names_with_wildcard_lines_stay_fast(tmp_path: Path) -> None:
         for _ in range(20):
             rules.is_ignored("/".join(["a" * 255] * k), is_dir=False)
     assert time.perf_counter() - started < 8.0  # bounded by per-file budget, not by attacker input
+
+
+@pytest.mark.parametrize(
+    "rel",
+    [
+        ".git-credentials",
+        "home/.git-credentials",
+        "keys/server.ppk",
+        ".dockercfg",
+        ".docker/config.json",
+        "ops/.docker/config.json",
+        "kubeconfig",
+        "deploy/prod.kubeconfig",
+        ".kube/config",
+        "infra/.kube/config",
+        ".aws/credentials",
+        "x/.aws/credentials",
+        ".netrc",
+        "_netrc",
+        ".pgpass",
+        "keys/private.asc",
+        "KEYS/Private.ASC",
+        ".Git-Credentials",
+    ],
+)
+def test_credential_files_are_denied(tmp_path: Path, rel: str) -> None:
+    rules = _rules(tmp_path)
+    assert rules.is_denied(rel, is_dir=False)
+    assert rules.is_ignored(rel, is_dir=False)
+
+
+@pytest.mark.parametrize("rel", ["docker/config.json", "kube/config.py", "config.json", "docs/kube.md"])
+def test_credential_lookalikes_pass(tmp_path: Path, rel: str) -> None:
+    assert not _rules(tmp_path).is_ignored(rel, is_dir=False)
