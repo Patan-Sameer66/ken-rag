@@ -5,8 +5,8 @@
 
 ## Current
 - **Phase:** P0-P12b done (P6b + all manual/model/Docker/VM runs deferred to a post-build pass). Next: **P13a** (agent-cost bench, HUMAN-GATE, paid) then P13b README + demos, P13c packaging.
-- **Last finished task:** P12b Vagrant files + VM checklist + full security pass (2 HIGH fixed; 587 tests).
-- **Next task:** P13a agent-cost benchmark harness (runs deferred: paid API). Consider the open MEDIUM security items before P13c release.
+- **Last finished task:** P13a agent-bench harness (20 tasks, runner, scorer; runs deferred - paid).
+- **Next task:** P13b README + demo scripts. MEDIUM security fixes running in a parallel worktree agent (merge when done).
   - User priority: build the complete v1 first; real runtime testing later.
   - Embedder model not pulled yet (`ollama pull nomic-embed-text`) - user will do it or ask before P4.
 - **Blockers / notes:** Ollama installed but not running (`ollama serve`). `uv` network calls need `UV_SYSTEM_CERTS=1`. No `gh` CLI (local git only). Docker image `docker/Dockerfile.clean` written but not built yet (built in P12a).
@@ -35,7 +35,7 @@
 | P11 | `ken chat` TUI | P9 | done (manual model check pending) | phase-11-done |
 | P12a | Docker scenarios + network-block | P7, P10, P11 | done (docker run deferred: no Docker on host) | phase-12a-done |
 | P12b | Vagrant VMs + security (HUMAN) | P12a | done (VM runs deferred) | phase-12b-done |
-| P13a | Agent-cost bench (HUMAN, paid) | P12b | todo | |
+| P13a | Agent-cost bench (HUMAN, paid) | P12b | done (paid runs + TS/Go eval datasets deferred) | phase-13a-done |
 | P13b | README + demos | P13a | todo | |
 | P13c | Packaging + release | P13b | todo | |
 

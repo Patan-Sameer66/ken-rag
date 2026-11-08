@@ -1,0 +1,26 @@
+# P13a agent-cost benchmark on ken-rag itself. Each task is run by Claude Code twice (with / without ken).
+# Success = the final answer names every `expect` path. Conceptual wording on purpose: the agent does not
+# know the identifiers, which is where semantic search should beat grep.
+name: ken-self-agent
+commit: df005a5395fbb12ab4a8250937b9d8a1e3d6c3b1
+tasks:
+  - {id: a01, prompt: "Where are keyword-search and vector-search results combined into one ranking?", expect: [src/ken/search/hybrid.py]}
+  - {id: a02, prompt: "How does ken decide that a search query looks like a code identifier rather than a sentence?", expect: [src/ken/search/query.py]}
+  - {id: a03, prompt: "Which code detects API keys and private keys in files before they are indexed?", expect: [src/ken/ingest/secrets.py]}
+  - {id: a04, prompt: "What keeps the MCP server's stdout clean for the protocol (logs and console output)?", expect: [src/ken/log.py]}
+  - {id: a05, prompt: "How does a full rebuild of the index switch over without breaking processes that are still reading the old one?", expect: [src/ken/store/reindex.py]}
+  - {id: a06, prompt: "Where are document embeddings cached so that re-indexing unchanged text is cheap?", expect: [src/ken/models/cache.py]}
+  - {id: a07, prompt: "How is ken protected against catastrophic regex backtracking from a repository's ignore files?", expect: [src/ken/ingest/ignore_file.py]}
+  - {id: a08, prompt: "Where is the maximum number of tool-calling steps for the local model's answer loop enforced?", expect: [src/ken/answer/agent.py]}
+  - {id: a09, prompt: "How does ken choose a default chat model based on the machine's RAM and GPU?", expect: [src/ken/setup/hardware.py]}
+  - {id: a10, prompt: "Where are numbered citations in a generated answer checked against the sources that were provided?", expect: [src/ken/answer/citations.py]}
+  - {id: a11, prompt: "How are functions that are too large for one chunk split into several pieces?", expect: [src/ken/chunk/code.py]}
+  - {id: a12, prompt: "Where does the MCP server find out which files changed since the last index before answering a search?", expect: [src/ken/mcp/freshness.py]}
+  - {id: a13, prompt: "Which module writes ken's TOML configuration files?", expect: [src/ken/setup/config_write.py]}
+  - {id: a14, prompt: "Where is the column layout of the vector database table defined?", expect: [src/ken/store/schema.py]}
+  - {id: a15, prompt: "How does ken avoid running a program planted in the current folder when it calls git on Windows?", expect: [src/ken/sysexec.py]}
+  - {id: a16, prompt: "Where are Jupyter notebooks turned into indexable text, and what happens to cell outputs?", expect: [src/ken/ingest/parsers/notebook.py]}
+  - {id: a17, prompt: "How does the chat UI turn a follow-up like 'where is it called?' into a standalone search?", expect: [src/ken/tui/session.py]}
+  - {id: a18, prompt: "Where is the model's context window split between the repository map and the retrieved sources?", expect: [src/ken/answer/prompt.py]}
+  - {id: a19, prompt: "Which code stops the answering model from reading files outside the project or files that are ignored?", expect: [src/ken/answer/tools.py]}
+  - {id: a20, prompt: "Where does ken compute which files are new, modified or deleted since the index was built?", expect: [src/ken/store/status.py]}
