@@ -9,6 +9,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import os
+import re
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -24,6 +25,8 @@ FILES_NAME = "files.json"
 _REPLACE_RETRIES = 10
 _REPLACE_BACKOFF_S = 0.05
 _log = get_logger("store.meta")
+# `index` or a reindex target `index-<ts>-<pid>`: one plain folder name inside .ken/, never a path.
+_ACTIVE_INDEX = re.compile(r"index[A-Za-z0-9_-]{0,64}")
 
 
 @dataclass(frozen=True)
@@ -72,6 +75,8 @@ def read_meta(root: Path) -> Meta | None:
         raise SchemaMismatch(
             f"Index schema v{raw.get('schema_version')} found; this ken uses v{SCHEMA_VERSION}."
         )
+    if not _ACTIVE_INDEX.fullmatch(str(raw.get("active_index", ""))):  # a cloned .ken/ could say "../.."
+        raise SchemaMismatch(f"Index metadata names an invalid index folder {raw.get('active_index')!r}.")
     known = {f.name for f in dataclasses.fields(Meta)}
     try:
         return Meta(**{k: v for k, v in raw.items() if k in known})

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import platform
-import shutil
 import sys
 import time
 
@@ -21,6 +20,7 @@ from ken.setup.hardware import detect_hardware
 from ken.setup.models import PullProgress
 from ken.setup.wizard import Confirm as ConfirmFn
 from ken.setup.wizard import SetupReport, Wizard, WizardDeps, run_command, start_ollama_detached
+from ken.sysexec import find_executable
 
 PROBE_TIMEOUT_S = 5.0
 
@@ -39,7 +39,7 @@ def run_wizard(settings: Settings, *, assume_yes: bool = False) -> SetupReport:
     deps = WizardDeps(
         confirm=make_confirm(assume_yes=assume_yes, interactive=sys.stdin.isatty()),
         ollama=lambda s: OllamaClient(s.ollama.host, PROBE_TIMEOUT_S, retries=1),
-        which=shutil.which,
+        which=find_executable,
         run=run_command,
         start_ollama=start_ollama_detached,
         hardware=detect_hardware,

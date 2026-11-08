@@ -4,9 +4,9 @@
 > Run `git status` first; recover any uncommitted work before new tasks. Update this file in the same commit as every task.
 
 ## Current
-- **Phase:** P0-P12a done (P6b + all manual/model/Docker runs deferred to a post-build pass). Next: **P12b**.
-- **Last finished task:** P12a docker scenarios + network-block test + coverage 91% (572 tests).
-- **Next task:** P12b Vagrant VMs + security pass (VM runs deferred; security pass can run now).
+- **Phase:** P0-P12b done (P6b + all manual/model/Docker/VM runs deferred to a post-build pass). Next: **P13a** (agent-cost bench, HUMAN-GATE, paid) then P13b README + demos, P13c packaging.
+- **Last finished task:** P12b Vagrant files + VM checklist + full security pass (2 HIGH fixed; 587 tests).
+- **Next task:** P13a agent-cost benchmark harness (runs deferred: paid API). Consider the open MEDIUM security items before P13c release.
   - User priority: build the complete v1 first; real runtime testing later.
   - Embedder model not pulled yet (`ollama pull nomic-embed-text`) - user will do it or ask before P4.
 - **Blockers / notes:** Ollama installed but not running (`ollama serve`). `uv` network calls need `UV_SYSTEM_CERTS=1`. No `gh` CLI (local git only). Docker image `docker/Dockerfile.clean` written but not built yet (built in P12a).
@@ -34,7 +34,7 @@
 | P10 | `ken setup` + `ken model` | P6b | done | phase-10-done |
 | P11 | `ken chat` TUI | P9 | done (manual model check pending) | phase-11-done |
 | P12a | Docker scenarios + network-block | P7, P10, P11 | done (docker run deferred: no Docker on host) | phase-12a-done |
-| P12b | Vagrant VMs + security (HUMAN) | P12a | todo | |
+| P12b | Vagrant VMs + security (HUMAN) | P12a | done (VM runs deferred) | phase-12b-done |
 | P13a | Agent-cost bench (HUMAN, paid) | P12b | todo | |
 | P13b | README + demos | P13a | todo | |
 | P13c | Packaging + release | P13b | todo | |
@@ -62,6 +62,15 @@
 - Security review #1 (security-reviewer agent) → 3 HIGH, 5 MEDIUM, 4 LOW. Fixed: HIGH ReDoS via repo `.gitignore` (pathspec backtracking; new `ingest/ignore_file.py`: ≤64 KB, ≤2000 lines, ≤512 chars/line, ≤3 `**` per line, ≤2 `*` per segment, symlinked ignore files skipped); HIGH junction escape on py<3.12 (every dir realpath-checked inside root); HIGH deep-JSON notebook `RecursionError` aborting walk (parse() maps RecursionError/MemoryError/ValueError/TypeError → ParseError; walker catches any parser exception as a reported skip). MEDIUM: all file symlinks skipped (in-root link to `.env` bypassed deny); name-deny exemption limited to general-purpose languages (secrets.sh/.ps1/.sql denied); private-key finding spans body to END marker (or 16 KB) via bounded search (quadratic regex found + fixed); PDF caps 2000 pages / 5 M chars; charset detection on 64 KB sample. LOW: S_ISREG check + `O_NOFOLLOW|O_NONBLOCK` open + fstat; git stdout decoded as UTF-8 (non-ASCII toplevel was mojibake on Windows), `core.fsmonitor=false`, `GIT_OPTIONAL_LOCKS=0`; extra_deny `!` negations rejected; added gitlab/npm/hf/xapp/sendgrid formats, trailing `\b` → `(?![A-Za-z0-9])`. Not done: PDF wall-clock timeout (needs worker process — revisit with P3a process pool), JWT / `password=` heuristics (too noisy).
 - Security review #2 (verification): items 2–12 verified; HIGH ReDoS bypass reopened (`"**/" + "*a*/"*8 + "**"` passed per-segment caps, 80 s/match). Fixed: also ≤6 `*` per line and ≤4 wildcard-bearing segments per line (exhaustive probe of all patterns within caps: worst ~4 ms on 40-deep paths). Remaining open, all ≤ MEDIUM: PDF wall-clock timeout; git repo-local config not neutralised beyond fsmonitor (LOW); extra_deny lowercasing alters `[A-Z]` classes (LOW); tokens > 255 chars only partly spanned (LOW).
 - Security review #3 (focused, interrupted by pause): found `*a*/*a*/*a*/` (L^3 on 255-char names). Fixed in `c1646f8`: ≤1 multi-star segment per line + per-ignore-file 2 s cumulative match budget (`BudgetedSpec`; disabling only re-includes repo files, built-in deny list never budgeted). No CRITICAL/HIGH open → tagged per user rule. **Deferred to P12b security pass:** PDF wall-clock timeout, git repo-local config neutralisation, extra_deny `[A-Z]` lowercasing, >255-char token spans.
+
+### P12b (done; VM runs deferred)
+- `vagrant/Vagrantfile` (ubuntu-4gb, ubuntu-8gb with no git; windows-11; installs ken from `dist/*.whl` via uv; `OLLAMA_HOST=http://10.0.2.2:11434`), `plans/VM-CHECKLIST.md` (spec v3 F.2 scenarios 1-7, step by step; note a "4 GB" VM reports ~3.8 GB -> tiny tier), `plans/VM-RESULTS.md` (all pending). Wheel build verified (108 files, defaults.toml + profiles.toml included).
+- Full security pass (security-reviewer) -> 0 CRITICAL, 2 HIGH, 5 MEDIUM, 9 LOW. **Fixed:**
+  - H1 untrusted repo `.ken/`: project `.ken/config.toml` can no longer set a non-loopback `[ollama].host` (ignored + stderr warning; global config / OLLAMA_HOST still may); `meta.active_index` must match `index[A-Za-z0-9_-]{0,64}` (no `../..`); `ken clear` refuses a symlink/junction `.ken`.
+  - H2 Windows cwd executable hijack: new `ken/sysexec.find_executable` (sets `NoDefaultCurrentDirectoryInExePath`, searches PATH minus the cwd, absolute paths only) used for git, rg, ollama, claude; all exec calls use the resolved path.
+  - M2 `httpx.Client(trust_env=False)` (no env/registry proxy for Ollama traffic). M3 Rich-escaped paths/warnings/notes/queries in status, list, search, add. L8 git hardening: `core.hooksPath=<devnull>`, `core.pager=cat`, `protocol.ext.allow=never`, `GIT_CONFIG_NOSYSTEM=1`, dropped GIT_DIR/GIT_WORK_TREE/GIT_EXTERNAL_DIFF/GIT_CONFIG_PARAMETERS/GIT_EXEC_PATH.
+  - Regressions: `tests/unit/test_security_pass.py` (15 tests).
+- **Open (no CRITICAL/HIGH):** M1 PDF wall-clock timeout (needs a worker process); M4 MCP service lock held during refresh; M5 secret-scanner gaps (>255-char tokens, AWS secret keys, `password=`, JWT; missing deny names `.git-credentials`, `*.ppk`, `.dockercfg`, kubeconfig); L1 extra_deny `[^A-Z]` lowercasing; L2 FTS debug log may echo query text; L3 `ken_status` absolute root; L4 guard scans trimmed snippet; L5 deleted files served until refresh; L6 eval `git` option injection via dataset; L7 TOML writer leaves DEL raw; L9 no file-count cap. Candidates for a hardening pass before P13c release.
 
 ### P12a (done; Docker run deferred)
 - `docker/Dockerfile.test` (ARG PY; deps at build time, `pytest` at run time under `--network none`, no git/Ollama in the image -> git tests auto-skip), `docker/Dockerfile.clean` (ARG PY; wheel via `uv tool install`, no git/Ollama), `docker/scenarios/clean.sh` (version/help, `setup --yes` without Ollama, config written, status/search without index, `add` without Ollama -> clear error, `model list` offline; fails on any traceback), `scripts/run-docker-scenarios.sh` (test-3.10, test-3.13, clean-3.12; exit 0 only if all PASS).

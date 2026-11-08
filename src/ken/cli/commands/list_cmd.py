@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import typer
+from rich.markup import escape
 from rich.table import Table
 
 from ken import log
@@ -26,7 +27,7 @@ def list_files(ctx: typer.Context) -> None:
     for entry in sorted(entries.values(), key=lambda e: e.rel_path):
         kind = f"{entry.kind}/{entry.language}" if entry.language else entry.kind
         flag = " [yellow](windowed)[/]" if entry.used_fallback else ""
-        table.add_row(entry.rel_path + flag, kind, str(entry.chunk_count), ago(entry.indexed_at))
+        table.add_row(escape(entry.rel_path) + flag, kind, str(entry.chunk_count), ago(entry.indexed_at))
     out = log.console()
     out.print(table)
     out.print(f"[dim]{len(entries)} files, {sum(e.chunk_count for e in entries.values())} chunks[/]")

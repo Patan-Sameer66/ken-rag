@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import typer
+from rich.markup import escape
 
 from ken import log
 from ken.cli.context import get_app_context
@@ -30,11 +31,11 @@ def _render(report: StatusReport, configured_embedder: str) -> None:
         f"[bold]ken index[/] - {plural(report.files_indexed, 'file')}, {plural(report.chunks, 'chunk')}, "
         f"last indexed {ago(meta.indexed_at)} (commit {short_sha(meta.git_commit)})"
     )
-    out.print(f"  embedder: {meta.embedder} ({meta.dim}d, {meta.backend})")
+    out.print(f"  embedder: {escape(meta.embedder)} ({meta.dim}d, {escape(meta.backend)})")
     if meta.reindex_required and report.embedder_matches:
         out.print("  [yellow]reindex required (embedder was switched) -> run `ken reindex`[/]")
     if not report.embedder_matches:
-        out.print(f"  [yellow]configured embedder is '{configured_embedder}' -> run `ken reindex` to switch[/]")
+        out.print(f"  [yellow]configured embedder is '{escape(configured_embedder)}' -> run `ken reindex` to switch[/]")
     if report.embedding_pct < 100:
         out.print(f"  embedding: {report.embedding_pct:.0f}% done (run `ken add .` to finish)")
     if meta.git_commit and report.git_head and report.git_head != meta.git_commit:
@@ -49,15 +50,15 @@ def _render(report: StatusReport, configured_embedder: str) -> None:
             ("deleted", "red", report.deleted),
         ):
             for path in paths[:MAX_LISTED]:
-                out.print(f"  [{color}]{label + ':':<10}[/] {path}")
+                out.print(f"  [{color}]{label + ':':<10}[/] {escape(path)}")
             if len(paths) > MAX_LISTED:
                 out.print(f"  [{color}]… {len(paths) - MAX_LISTED} more {label}[/]")
         out.print("  [dim](run `ken add .` to update)[/]")
     if report.fallback_files:
         out.print(f"Line-window chunking (no parser): {plural(len(report.fallback_files), 'file')}")
         for path in report.fallback_files[:MAX_LISTED]:
-            out.print(f"  [dim]{path}[/]")
+            out.print(f"  [dim]{escape(path)}[/]")
     if report.warnings:
         out.print(f"[yellow]{plural(len(report.warnings), 'warning')}:[/]")
         for warning in report.warnings[:MAX_LISTED]:
-            out.print(f"  {warning}")
+            out.print(f"  {escape(warning)}")

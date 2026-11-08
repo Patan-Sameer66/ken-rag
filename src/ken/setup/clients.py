@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import os
 import platform
-import shutil
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+
+from ken.sysexec import find_executable
 
 CLAUDE_CODE_COMMAND = ("claude", "mcp", "add", "ken", "--", "ken", "mcp")
 MCP_JSON_SNIPPET = '{\n  "mcpServers": {\n    "ken": { "command": "ken", "args": ["mcp"] }\n  }\n}'
@@ -24,7 +25,7 @@ class AgentClients:
 
 def detect_clients(
     *,
-    which: Which = shutil.which,
+    which: Which = find_executable,
     home: Path | None = None,
     system: str | None = None,
     env: dict[str, str] | None = None,

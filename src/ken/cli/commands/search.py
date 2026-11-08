@@ -6,6 +6,7 @@ import json
 from typing import Optional
 
 import typer
+from rich.markup import escape
 from rich.syntax import Syntax
 from rich.text import Text
 
@@ -68,7 +69,7 @@ def search(
 def _render(response: SearchResponse, lines: int, explain: bool) -> None:
     out = log.console()
     if not response.results:
-        out.print(f"[yellow]No results for[/] {response.query!r}.")
+        out.print(f"[yellow]No results for[/] {escape(repr(response.query))}.")
     for number, result in enumerate(response.results, start=1):
         out.print(_header(number, result))
         if explain and result.explain is not None:
@@ -76,7 +77,7 @@ def _render(response: SearchResponse, lines: int, explain: bool) -> None:
         if lines > 0:
             out.print(_snippet(result, lines))
     for note in response.notes:
-        out.print(f"[dim]note: {note}[/]")
+        out.print(f"[dim]note: {escape(note)}[/]")
 
 
 def _header(number: int, result: SearchResult) -> Text:

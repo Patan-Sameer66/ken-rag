@@ -52,6 +52,7 @@ class OllamaClient:
         self._backoff_s = backoff_s
         self._sleep = sleep
         self._http = httpx.Client(
+            trust_env=False,  # never route Ollama traffic (code, queries) through an env/registry proxy
             base_url=self.host, timeout=timeout_s, transport=transport, verify=safe_ssl_context()
         )
 

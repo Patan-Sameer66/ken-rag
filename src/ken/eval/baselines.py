@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import re
-import shutil
 import subprocess
 from collections import Counter
 from pathlib import Path
 
 from ken.config import Settings
 from ken.ingest.walker import walk
+from ken.sysexec import find_executable
 
 STOPWORDS = frozenset(
     {
@@ -33,19 +33,20 @@ def grep_ranking(root: Path, settings: Settings, question: str, limit: int = 10)
     terms = keywords(question)
     if not terms:
         return []
-    counts = _rg_counts(root, terms) if shutil.which("rg") else None
+    rg = find_executable("rg")
+    counts = _rg_counts(rg, root, terms) if rg else None
     if counts is None:
         counts = _python_counts(root, settings, terms)
     ranked = sorted(counts.items(), key=lambda item: (-item[1], item[0]))
     return [(file, None) for file, _ in ranked[:limit]]
 
 
-def _rg_counts(root: Path, terms: list[str]) -> Counter[str] | None:
+def _rg_counts(rg: str, root: Path, terms: list[str]) -> Counter[str] | None:
     counts: Counter[str] = Counter()
     for term in terms:
         try:
             done = subprocess.run(
-                ["rg", "--count-matches", "--ignore-case", "--fixed-strings", "--no-messages", term, "."],
+                [rg, "--count-matches", "--ignore-case", "--fixed-strings", "--no-messages", term, "."],
                 cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace",
                 timeout=RG_TIMEOUT_S, check=False,
             )  # fmt: skip

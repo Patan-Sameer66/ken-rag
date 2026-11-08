@@ -74,7 +74,7 @@ def test_keywords_drop_stopwords() -> None:
 
 
 def test_grep_ranking_python_fallback(tmp_path: Path, monkeypatch) -> None:
-    monkeypatch.setattr("ken.eval.baselines.shutil.which", lambda name: None)
+    monkeypatch.setattr("ken.eval.baselines.find_executable", lambda name: None)
     (tmp_path / "a.py").write_text("retries retries retries\n", encoding="utf-8")
     (tmp_path / "b.py").write_text("retries once\n", encoding="utf-8")
     assert grep_ranking(tmp_path, load_settings(env={}), "how are retries done") == [("a.py", None), ("b.py", None)]

@@ -7,7 +7,6 @@ Every side effect is injected (`WizardDeps`) so each machine state is testable w
 
 from __future__ import annotations
 
-import shutil
 import subprocess
 import sys
 from collections.abc import Callable, Sequence
@@ -26,6 +25,7 @@ from ken.setup.clients import CLAUDE_CODE_COMMAND, MCP_JSON_SNIPPET, AgentClient
 from ken.setup.config_write import update_config
 from ken.setup.hardware import hardware_score, pick_tier
 from ken.setup.models import PullProgress, has_model, pull_ollama
+from ken.sysexec import find_executable
 
 START_WAIT_S = 15.0
 START_POLL_S = 0.5
@@ -244,11 +244,16 @@ def start_ollama_detached() -> None:
         kwargs["creationflags"] = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
     else:
         kwargs["start_new_session"] = True
-    subprocess.Popen(["ollama", "serve"], **kwargs)
+    exe = find_executable("ollama")
+    if exe is None:
+        raise OSError("ollama is not on PATH")
+    subprocess.Popen([exe, "serve"], **kwargs)
 
 
 def run_command(argv: Sequence[str]) -> int:
-    executable = shutil.which(argv[0]) or argv[0]  # Windows: `claude` is a .cmd shim
+    executable = find_executable(argv[0])  # absolute; Windows: `claude` is a .cmd shim
+    if executable is None:
+        raise KenError(f"`{argv[0]}` was not found on PATH.")
     try:
         return subprocess.run([executable, *argv[1:]], check=False).returncode
     except OSError as exc:

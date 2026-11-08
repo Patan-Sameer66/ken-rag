@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import typer
+from rich.markup import escape
 from rich.progress import BarColumn, MofNCompleteColumn, Progress, SpinnerColumn, TextColumn, TimeElapsedColumn
 
 from ken import log
@@ -111,7 +112,7 @@ def print_report(report: AddReport, embedder: CachedEmbedder) -> None:
         windowed = plural(len(report.fallback_files), "file")
         out.print(f"[yellow]{windowed} used line-window chunking[/] (see `ken status`)")
     for warning in report.warnings[:MAX_LISTED]:
-        out.print(f"[yellow]warning:[/] {warning}")
+        out.print(f"[yellow]warning:[/] {escape(warning)}")
     if len(report.warnings) > MAX_LISTED:
         out.print(f"[yellow]… {len(report.warnings) - MAX_LISTED} more warnings in `ken status`[/]")
     if changed == 0 and not report.deleted and not report.embedded:

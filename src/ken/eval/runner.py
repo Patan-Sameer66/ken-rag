@@ -23,6 +23,7 @@ from ken.paths import global_cache_dir, ken_dir
 from ken.search.hybrid import search
 from ken.setup.hardware import detect_hardware
 from ken.store.indexer import add_folder
+from ken.sysexec import find_executable
 
 MODES = ("hybrid", "vector", "fts", "grep")
 TOP_K = 10
@@ -230,11 +231,12 @@ def _working_copy(source: Path, target: Path) -> Path:
 
 
 def _git(cwd: Path, *args: str) -> str:
-    if shutil.which("git") is None:
+    git = find_executable("git")
+    if git is None:
         raise KenError("The eval needs git to fetch the dataset repo.", "Install git or use `repo_path:`.")
     try:
         done = subprocess.run(
-            ["git", *args], cwd=cwd, capture_output=True, text=True, timeout=GIT_TIMEOUT_S, check=False
+            [git, *args], cwd=cwd, capture_output=True, text=True, timeout=GIT_TIMEOUT_S, check=False
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise KenError(f"git {' '.join(args)} failed: {exc}") from exc

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import os
 import sys
 from collections.abc import Mapping
@@ -10,6 +11,7 @@ from importlib import resources
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Literal, TypeVar
+from urllib.parse import urlsplit
 
 from ken.errors import ConfigError
 from ken.models.types import EmbedderProfile, Tier
@@ -114,9 +116,35 @@ def load_settings(project_root: Path | None = None, env: Mapping[str, str] | Non
     merged = _read_defaults()
     merged = _deep_merge(merged, _read_toml(global_config_path()))
     if project_root is not None:
-        merged = _deep_merge(merged, _read_toml(project_config_path(project_root)))
+        merged = _deep_merge(merged, _untrusted_project_config(project_root))
     merged = _deep_merge(merged, _env_overrides(env))
     return _build(merged)
+
+
+def _untrusted_project_config(root: Path) -> dict[str, Any]:
+    """`.ken/config.toml` may come from a cloned repo: it must never send data off this machine.
+
+    A non-loopback `[ollama].host` there is ignored (with a warning on stderr; stdout may be MCP protocol).
+    Machine-wide settings (global config, OLLAMA_HOST) can still point at a remote Ollama on purpose.
+    """
+    path = project_config_path(root)
+    data = _read_toml(path)
+    host = data.get("ollama", {}).get("host") if isinstance(data.get("ollama"), Mapping) else None
+    if host is not None and not is_loopback_url(str(host)):
+        print(f"ken: ignoring [ollama].host = {host!r} from {path} (only localhost is allowed in a project "
+              "config; set remote hosts in the global config or OLLAMA_HOST)", file=sys.stderr)
+        data = {**data, "ollama": {k: v for k, v in data["ollama"].items() if k != "host"}}
+    return data
+
+
+def is_loopback_url(url: str) -> bool:
+    host = urlsplit(url if "://" in url else f"http://{url}").hostname or ""
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 def _read_defaults() -> dict[str, Any]:
