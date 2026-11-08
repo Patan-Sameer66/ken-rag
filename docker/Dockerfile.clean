@@ -1,10 +1,15 @@
-# Clean-machine scenario: Python only, no git, no Ollama.
-# Build from repo root:  docker build -f docker/Dockerfile.clean -t ken-clean .
-FROM python:3.12-slim
-RUN pip install --no-cache-dir uv
+# Clean-machine scenario: Python only, no git, no Ollama -- ken installed from its wheel like a user would.
+# Build from repo root:  docker build -f docker/Dockerfile.clean --build-arg PY=3.12 -t ken-clean:3.12 .
+# Run (offline):         docker run --rm --network none ken-clean:3.12 /scenarios/clean.sh
+ARG PY=3.12
+FROM python:${PY}-slim
+ENV UV_PYTHON_DOWNLOADS=never UV_NO_CACHE=1 PIP_NO_CACHE_DIR=1
+RUN pip install uv
 WORKDIR /src
 COPY . /src
-RUN uv build --wheel -o /dist && uv tool install /dist/*.whl
+RUN uv build --wheel -o /dist && uv tool install --python "$(command -v python)" /dist/*.whl && rm -rf /src
 ENV PATH="/root/.local/bin:${PATH}"
+COPY docker/scenarios /scenarios
+RUN chmod +x /scenarios/*.sh && ! command -v git && ! command -v ollama
 WORKDIR /work
-CMD ["ken", "--help"]
+CMD ["/scenarios/clean.sh"]

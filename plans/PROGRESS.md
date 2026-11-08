@@ -4,9 +4,9 @@
 > Run `git status` first; recover any uncommitted work before new tasks. Update this file in the same commit as every task.
 
 ## Current
-- **Phase:** P0-P11 done (P6b + all manual/model checks deferred to a post-build pass). **P12a in progress.**
-- **Last finished task:** P12a.2 network-block test (`tests/integration/test_network_block.py` + `tests/fake_ollama.py`: full add/status/search/ask flow, only the Ollama host reachable) + P12a.3 coverage = **91%** (572 tests).
-- **Next task:** P12a.1 `docker/` images (no-git, no-Ollama, py3.10, py3.13; run network-block under `--network none`) + `scripts/run-docker-scenarios.sh`. Docker is NOT installed on this host -> write them, run in the post-build pass; then tag `phase-12a-done`.
+- **Phase:** P0-P12a done (P6b + all manual/model/Docker runs deferred to a post-build pass). Next: **P12b**.
+- **Last finished task:** P12a docker scenarios + network-block test + coverage 91% (572 tests).
+- **Next task:** P12b Vagrant VMs + security pass (VM runs deferred; security pass can run now).
   - User priority: build the complete v1 first; real runtime testing later.
   - Embedder model not pulled yet (`ollama pull nomic-embed-text`) - user will do it or ask before P4.
 - **Blockers / notes:** Ollama installed but not running (`ollama serve`). `uv` network calls need `UV_SYSTEM_CERTS=1`. No `gh` CLI (local git only). Docker image `docker/Dockerfile.clean` written but not built yet (built in P12a).
@@ -33,7 +33,7 @@
 | P9 | `ken ask` | P8 | done (manual model check pending) | phase-9-done |
 | P10 | `ken setup` + `ken model` | P6b | done | phase-10-done |
 | P11 | `ken chat` TUI | P9 | done (manual model check pending) | phase-11-done |
-| P12a | Docker scenarios + network-block | P7, P10, P11 | in progress (netblock + coverage done; docker files todo) | |
+| P12a | Docker scenarios + network-block | P7, P10, P11 | done (docker run deferred: no Docker on host) | phase-12a-done |
 | P12b | Vagrant VMs + security (HUMAN) | P12a | todo | |
 | P13a | Agent-cost bench (HUMAN, paid) | P12b | todo | |
 | P13b | README + demos | P13a | todo | |

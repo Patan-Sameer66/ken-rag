@@ -1,0 +1,16 @@
+# Test scenario: the full test suite on a given Python (3.10 / 3.13), no git binary, no Ollama.
+# Build from repo root:  docker build -f docker/Dockerfile.test --build-arg PY=3.10 -t ken-test:3.10 .
+# Run (offline):         docker run --rm --network none ken-test:3.10
+# Dependencies are installed at build time; the tests themselves run with networking disabled, which also
+# makes tests/integration/test_network_block.py cover native code (LanceDB) that bypasses Python sockets.
+ARG PY=3.12
+FROM python:${PY}-slim
+ENV UV_PYTHON_DOWNLOADS=never UV_NO_CACHE=1 PIP_NO_CACHE_DIR=1 UV_PROJECT_ENVIRONMENT=/venv
+RUN pip install uv
+WORKDIR /src
+COPY pyproject.toml uv.lock README.md* /src/
+COPY src /src/src
+RUN uv sync --frozen --python "$(command -v python)" --group dev
+COPY tests /src/tests
+RUN ! command -v git && ! command -v ollama
+CMD ["uv", "run", "--frozen", "--no-sync", "pytest", "-q", "-p", "no:cacheprovider"]
