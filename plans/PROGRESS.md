@@ -4,9 +4,9 @@
 > Run `git status` first; recover any uncommitted work before new tasks. Update this file in the same commit as every task.
 
 ## Current
-- **Phase:** P0-P12b done (P6b + all manual/model/Docker/VM runs deferred to a post-build pass). Next: **P13a** (agent-cost bench, HUMAN-GATE, paid) then P13b README + demos, P13c packaging.
-- **Last finished task:** P13b README (only measured numbers) + demo tapes (recording deferred: needs Ollama + models).
-- **Next task:** P13c packaging (py3.14 check, plugin bundle, Cursor link, sanitizer, launch checklist). MEDIUM security fixes running in a parallel worktree agent (merge when done).
+- **Phase:** P0-P13c built. All deferred checks + release decisions are in `plans/LAUNCH-CHECKLIST.md`; `v1.0.0` not tagged yet (needs those decisions).
+- **Last finished task:** P13c (plugin, Cursor link, py3.14 support, sanitizer pass, launch checklist) + MEDIUM security fixes M1/M4/M5 merged (674 tests).
+- **Next task:** post-build verification pass: work through `plans/LAUNCH-CHECKLIST.md` top to bottom, then tag `v1.0.0`.
   - User priority: build the complete v1 first; real runtime testing later.
   - Embedder model not pulled yet (`ollama pull nomic-embed-text`) - user will do it or ask before P4.
 - **Blockers / notes:** Ollama installed but not running (`ollama serve`). `uv` network calls need `UV_SYSTEM_CERTS=1`. No `gh` CLI (local git only). Docker image `docker/Dockerfile.clean` written but not built yet (built in P12a).
@@ -37,7 +37,7 @@
 | P12b | Vagrant VMs + security (HUMAN) | P12a | done (VM runs deferred) | phase-12b-done |
 | P13a | Agent-cost bench (HUMAN, paid) | P12b | done (paid runs + TS/Go eval datasets deferred) | phase-13a-done |
 | P13b | README + demos | P13a | done (GIF recording deferred) | phase-13b-done |
-| P13c | Packaging + release | P13b | todo | |
+| P13c | Packaging + release | P13b | built (release steps pending user decisions) | |
 
 ## Phase notes
 <!-- one subsection per phase; parallel phases edit only their own subsection -->
@@ -63,6 +63,11 @@
 - Security review #2 (verification): items 2–12 verified; HIGH ReDoS bypass reopened (`"**/" + "*a*/"*8 + "**"` passed per-segment caps, 80 s/match). Fixed: also ≤6 `*` per line and ≤4 wildcard-bearing segments per line (exhaustive probe of all patterns within caps: worst ~4 ms on 40-deep paths). Remaining open, all ≤ MEDIUM: PDF wall-clock timeout; git repo-local config not neutralised beyond fsmonitor (LOW); extra_deny lowercasing alters `[A-Z]` classes (LOW); tokens > 255 chars only partly spanned (LOW).
 - Security review #3 (focused, interrupted by pause): found `*a*/*a*/*a*/` (L^3 on 255-char names). Fixed in `c1646f8`: ≤1 multi-star segment per line + per-ignore-file 2 s cumulative match budget (`BudgetedSpec`; disabling only re-includes repo files, built-in deny list never budgeted). No CRITICAL/HIGH open → tagged per user rule. **Deferred to P12b security pass:** PDF wall-clock timeout, git repo-local config neutralisation, extra_deny `[A-Z]` lowercasing, >255-char token spans.
 
+### P13 (built; paid/recorded/release steps deferred -> `plans/LAUNCH-CHECKLIST.md`)
+- P13a: `eval/agent-bench/tasks.yaml` (20 conceptual tasks on ken-self, pinned commit, success = answer names the expected file), `src/ken/eval/agent_bench.py` (commands, stream-json parsing, scoring, report), `scripts/agent_bench.py` (exports clean copies without plans/eval/CLAUDE.md, indexes the with-ken copy, `--dry-run`, paid-run confirmation). TS + Go eval datasets not written (need the repos).
+- P13b: README rewritten with measured numbers only (keyword-only eval vs grep-style baseline; real-embedder + agent numbers marked "not measured"); `docs/demos/search.tape` (VHS) + agent-demo notes; recording deferred.
+- P13c: Claude Code plugin `plugins/ken/` (`.mcp.json` + `ken-search` skill) + `.claude-plugin/marketplace.json` (both pass `claude plugin validate`); Cursor deep link in README; Python 3.14 supported (`<3.15`; full suite passes on 3.14.9, lock gained 3.14 wheels only); sanitizer PASS WITH WARNINGS (decisions in the checklist: author email in history, local paths/host notes in plans/ + CLAUDE.md, ship plans/specs or not, stray branches). Not done: eval-dataset repo (no `gh`), `uvx` clean-container check (no Docker), version bump + `v1.0.0` tag + PyPI.
+
 ### P12b (done; VM runs deferred)
 - `vagrant/Vagrantfile` (ubuntu-4gb, ubuntu-8gb with no git; windows-11; installs ken from `dist/*.whl` via uv; `OLLAMA_HOST=http://10.0.2.2:11434`), `plans/VM-CHECKLIST.md` (spec v3 F.2 scenarios 1-7, step by step; note a "4 GB" VM reports ~3.8 GB -> tiny tier), `plans/VM-RESULTS.md` (all pending). Wheel build verified (108 files, defaults.toml + profiles.toml included).
 - Full security pass (security-reviewer) -> 0 CRITICAL, 2 HIGH, 5 MEDIUM, 9 LOW. **Fixed:**
@@ -70,7 +75,9 @@
   - H2 Windows cwd executable hijack: new `ken/sysexec.find_executable` (sets `NoDefaultCurrentDirectoryInExePath`, searches PATH minus the cwd, absolute paths only) used for git, rg, ollama, claude; all exec calls use the resolved path.
   - M2 `httpx.Client(trust_env=False)` (no env/registry proxy for Ollama traffic). M3 Rich-escaped paths/warnings/notes/queries in status, list, search, add. L8 git hardening: `core.hooksPath=<devnull>`, `core.pager=cat`, `protocol.ext.allow=never`, `GIT_CONFIG_NOSYSTEM=1`, dropped GIT_DIR/GIT_WORK_TREE/GIT_EXTERNAL_DIFF/GIT_CONFIG_PARAMETERS/GIT_EXEC_PATH.
   - Regressions: `tests/unit/test_security_pass.py` (15 tests).
-- **Open (no CRITICAL/HIGH):** M1 PDF wall-clock timeout (needs a worker process); M4 MCP service lock held during refresh; M5 secret-scanner gaps (>255-char tokens, AWS secret keys, `password=`, JWT; missing deny names `.git-credentials`, `*.ppk`, `.dockercfg`, kubeconfig); L1 extra_deny `[^A-Z]` lowercasing; L2 FTS debug log may echo query text; L3 `ken_status` absolute root; L4 guard scans trimmed snippet; L5 deleted files served until refresh; L6 eval `git` option injection via dataset; L7 TOML writer leaves DEL raw; L9 no file-count cap. Candidates for a hardening pass before P13c release.
+- **Open (no CRITICAL/HIGH/MEDIUM):** L1 extra_deny `[^A-Z]` lowercasing; L2 FTS debug log may echo query text; L3 `ken_status` absolute root; L4 guard scans trimmed snippet; L5 deleted files served until refresh; L6 eval `git` option injection via dataset; L7 TOML writer leaves DEL raw; L9 no file-count cap. Candidates for a hardening pass before P13c release.
+- MEDIUM fixes (parallel worktree agent, merged `646f4d9`): **M5** (`0e76ef3`) open-ended token patterns cover whole tokens (>255 chars were missed); new `aws_secret_key` (keyword-anchored), `generic_secret` (quoted 8+ chars, >= 3.0 bits/char entropy, 2+ classes, placeholders/URLs ignored, separate pass) and `jwt` detectors; one regex per kind, literal prefix first -> 1 MB adversarial scan ~0.1-0.3 s; deny list adds `.git-credentials`, `*.ppk`, `.dockercfg`, `.docker/config.json`, `kubeconfig`, `*.kubeconfig`, `.kube/config`, `.aws/credentials`, `*.asc`. **M4** (`c40f82f`) MCP auto-refresh under a separate non-blocking `_refresh_lock`; concurrent calls answer from the current index with `index_updating=true`; refresh writes through its own `Index`. **M1** (`7c52d43`) pypdf in a reusable spawn-context child (`ingest/parsers/isolated.py`, 20 s timeout, killed/replaced on timeout or crash, recycled every 50 jobs, child stdout/stderr -> devnull); timeout/crash -> ParseError skip; `extract_text` stops mid-page at MAX_TEXT_CHARS.
+- Still open after M1: no hard RAM cap on the PDF child (would need a Job Object / RLIMIT_AS); real `ken add` with PDFs not run (no Ollama).
 
 ### P12a (done; Docker run deferred)
 - `docker/Dockerfile.test` (ARG PY; deps at build time, `pytest` at run time under `--network none`, no git/Ollama in the image -> git tests auto-skip), `docker/Dockerfile.clean` (ARG PY; wheel via `uv tool install`, no git/Ollama), `docker/scenarios/clean.sh` (version/help, `setup --yes` without Ollama, config written, status/search without index, `add` without Ollama -> clear error, `model list` offline; fails on any traceback), `scripts/run-docker-scenarios.sh` (test-3.10, test-3.13, clean-3.12; exit 0 only if all PASS).
