@@ -5,8 +5,8 @@
 
 ## Current
 - **Phase:** P0-P13c built. All deferred checks + release decisions are in `plans/LAUNCH-CHECKLIST.md`; `v1.0.0` not tagged yet (needs those decisions).
-- **Last finished task:** P13c (plugin, Cursor link, py3.14 support, sanitizer pass, launch checklist) + MEDIUM security fixes M1/M4/M5 merged (674 tests).
-- **Next task:** post-build verification pass: work through `plans/LAUNCH-CHECKLIST.md` top to bottom, then tag `v1.0.0`.
+- **Last finished task:** checklist §1 started: P6b eval with nomic-embed-text (hybrid R@5 93%, vector 90%, keyword 87%, grep 57%; gate passes at the boundary) + fixes found by the real run (lance score warnings, eval labels, embedding batch split/retry, eval fails on unembedded configs).
+- **Next task:** finish §1: rerun `uv run ken eval eval/datasets/ken-self.yaml --embedders qwen3-embedding:0.6b --modes hybrid,vector` (CPU-only: slow, ~1 h), compare with `eval/results/ken-self-20261117-104113.md`, write `eval/DECISION.md`, update README numbers. Chat models are NOT compared here (user: tested in the VMs).
   - User priority: build the complete v1 first; real runtime testing later.
   - Embedder model not pulled yet (`ollama pull nomic-embed-text`) - user will do it or ask before P4.
 - **Blockers / notes:** Ollama installed but not running (`ollama serve`). `uv` network calls need `UV_SYSTEM_CERTS=1`. No `gh` CLI (local git only). Docker image `docker/Dockerfile.clean` written but not built yet (built in P12a).

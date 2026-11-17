@@ -4,13 +4,14 @@ Everything below was deferred while building ("all checking can be done after th
 Work top to bottom; tick items here and record results in PROGRESS.md.
 
 ## 1. Real models (needs `ollama serve`)
-- [ ] `ollama pull nomic-embed-text` and `ollama pull qwen3-embedding:0.6b`; `ollama pull qwen2.5:3b` + one 8B model.
-- [ ] **P6b**: verify `eval/datasets/ken-self.yaml` expectations, then
+- [x] `nomic-embed-text`, `qwen3-embedding:0.6b`, `qwen2.5:3b` present (2026-11-17). Chat models are not compared on this host: user decision, chat models are tested in the VMs.
+- [ ] **P6b** (in progress): nomic-embed-text done 2026-11-17 -> `eval/results/ken-self-20261117-104113.md`: hybrid R@5 93% / R@10 97% / MRR 0.667 / p50 182 ms; vector 90%; keyword-only 87%; grep-style 57%. Gate: hybrid >= grep + 10 (93 vs 57) PASS, >= vector + 3 (93 vs 90) PASS at the boundary. First qwen3-embedding run was INVALID (every 64-chunk batch timed out on CPU -> 0 vectors; fixed in `03c2d89`, results removed); rerun pending.
+      Then: verify `eval/datasets/ken-self.yaml` expectations, then
       `uv run ken eval eval/datasets/ken-self.yaml --embedders nomic-embed-text,qwen3-embedding:0.6b`;
       gate = hybrid R@5 >= grep + 10 pts AND >= vector + 3 pts; write `eval/DECISION.md`; update `defaults.toml` if a different embedder wins.
 - [ ] **P8.4 rerank**: `uv tool install 'ken-rag[onnx]'` (or `uv sync --extra onnx`), `ken model pull --onnx BAAI/bge-reranker-base`,
       eval with `--rerank on,off`; default-on only if R@5 +2 pts and p50 < 500 ms. Append to DECISION.md.
-- [ ] **P9/P11 manual**: `ken ask` and `ken chat` on this repo with qwen2.5:3b and the 8B model; note quality + first-token latency.
+- [ ] **P9/P11 manual**: `ken ask` / `ken chat` with real chat models -> in the VMs (user decision 2026-11-17).
 - [ ] TS + Go eval datasets on popular repos (pinned `repo_url` + `commit`), run the eval on all 3 repos (P13a).
 
 ## 2. Agents
