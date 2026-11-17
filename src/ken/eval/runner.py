@@ -139,8 +139,13 @@ def _run_ken(
     embedder = CachedEmbedder(inner, cache)
     try:
         started = time.perf_counter()
-        index, _ = add_folder(work, tuned, embedder)
+        index, report = add_folder(work, tuned, embedder)
         build = time.perf_counter() - started
+        if report.pending and config.mode != "fts":  # never score keyword-only results as vector numbers
+            raise KenError(
+                f"{config.label}: {report.pending} chunks were not embedded ({report.embedding_error}).",
+                "Raise [ollama].timeout_s or lower [embed].batch_size, then rerun the eval.",
+            )
         query_embedder = None if config.mode == "fts" else embedder
         rankings, timings = {}, []
         for question in dataset.questions:

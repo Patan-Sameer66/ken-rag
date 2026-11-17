@@ -8,10 +8,12 @@ from typing import Protocol, runtime_checkable
 
 from ken.config import Settings
 from ken.errors import OllamaRequestFailed
+from ken.log import get_logger
 from ken.models.ollama import OllamaClient
 from ken.models.profiles import get_profile, render
 from ken.models.types import EmbedderProfile
 
+_log = get_logger("models.embedder")
 DIM_PROBE_TEXT = "ken dimension probe"
 
 
@@ -87,6 +89,21 @@ class OllamaEmbedder:
         self.close()
 
     def _embed_batch(self, batch: list[str]) -> list[list[float]]:
+        """Embed one batch; if Ollama times out or fails on it, split it in half and retry the halves.
+
+        Slow machines (CPU-only, larger embedders) can need minutes per batch; splitting finishes instead of
+        leaving the whole index keyword-only. A single text that still fails raises (and is reported).
+        """
+        try:
+            return self._post_batch(batch)
+        except OllamaRequestFailed:
+            if len(batch) == 1:
+                raise
+            middle = len(batch) // 2
+            _log.info("embedding batch of %d failed; retrying as %d + %d", len(batch), middle, len(batch) - middle)
+            return self._embed_batch(batch[:middle]) + self._embed_batch(batch[middle:])
+
+    def _post_batch(self, batch: list[str]) -> list[list[float]]:
         payload = {"model": self.model, "input": batch, "keep_alive": self._keep_alive, "truncate": True}
         data = self._client.post("/api/embed", payload, model=self.model)
         vectors = data.get("embeddings")

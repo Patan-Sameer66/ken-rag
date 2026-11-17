@@ -96,8 +96,36 @@ def test_empty_input_makes_no_call() -> None:
 
 
 def test_count_mismatch_raises() -> None:
-    with pytest.raises(OllamaRequestFailed, match="1 embeddings for 2 inputs"):
+    with pytest.raises(OllamaRequestFailed, match="embeddings for 1 inputs"):  # still fails after splitting
         make(FakeOllama(drop_one=True)).embed_documents(["a", "b"])
+
+
+class Overloaded(FakeOllama):
+    """A slow server: batches larger than `limit` fail (5xx, like a timeout after retries)."""
+
+    def __init__(self, limit: int) -> None:
+        super().__init__()
+        self.limit = limit
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        if len(json.loads(request.content)["input"]) > self.limit:
+            with self._lock:
+                self.requests.append(json.loads(request.content))
+            return httpx.Response(503, json={"error": "busy"})
+        return super().__call__(request)
+
+
+def test_failed_batch_is_split_and_order_kept() -> None:
+    fake = Overloaded(limit=2)
+    texts = ["a" * n for n in range(1, 9)]
+    vectors = make(fake, model="unknown-model", batch=8).embed_documents(texts)
+    assert [v[0] for v in vectors] == [float(n) for n in range(1, 9)]
+    assert max(len(r["input"]) for r in fake.requests if r is not None) == 8  # the first, failed attempt
+
+
+def test_single_text_that_fails_still_raises() -> None:
+    with pytest.raises(OllamaRequestFailed):
+        make(Overloaded(limit=0), batch=4).embed_documents(["a", "b"])
 
 
 def test_dim_change_raises() -> None:
