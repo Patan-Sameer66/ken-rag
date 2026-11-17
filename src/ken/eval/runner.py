@@ -45,9 +45,9 @@ class EvalConfig:
         if self.mode == "grep":
             return "ripgrep baseline"
         if self.mode == "fts":
-            return f"keyword only | {self.chunking}"
-        suffix = ("" if self.headers else " | no headers") + (" | rerank" if self.rerank else "")
-        return f"{self.mode} | {self.embedder} | {self.chunking}{suffix}"
+            return f"keyword only · {self.chunking}"
+        suffix = ("" if self.headers else " · no headers") + (" · rerank" if self.rerank else "")
+        return f"{self.mode} · {self.embedder} · {self.chunking}{suffix}"
 
 
 @dataclass(frozen=True)

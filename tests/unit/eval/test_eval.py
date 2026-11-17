@@ -134,4 +134,4 @@ def test_build_configs_matrix() -> None:
 def test_build_configs_rerank_only_for_hybrid() -> None:
     configs = build_configs(["a"], ["hybrid", "vector"], ["treesitter"], [True], [False, True])
     assert [(c.mode, c.rerank) for c in configs] == [("hybrid", False), ("hybrid", True), ("vector", False)]
-    assert configs[1].label.endswith("| rerank")
+    assert configs[1].label.endswith("· rerank")

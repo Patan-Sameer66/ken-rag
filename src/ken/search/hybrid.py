@@ -146,7 +146,8 @@ def _vector_side(
         return [], True
     clause = "vector IS NOT NULL" + (f" AND {where}" if where else "")
     builder = index.table.search(vector).distance_type("cosine").where(clause, prefilter=True)
-    return builder.select(RESULT_COLUMNS).limit(n).to_list(), False
+    # explicit score column: lance warns on every query when it is auto-projected
+    return builder.select([*RESULT_COLUMNS, "_distance"]).limit(n).to_list(), False
 
 
 def _fts_side(index: Index, plan: QueryPlan, where: str | None, n: int, notes: list[str]) -> list[dict[str, Any]]:
@@ -156,7 +157,7 @@ def _fts_side(index: Index, plan: QueryPlan, where: str | None, n: int, notes: l
         builder = index.table.search(plan.fts_text, query_type="fts")
         if where:
             builder = builder.where(where, prefilter=True)
-        return builder.select(RESULT_COLUMNS).limit(n).to_list()
+        return builder.select([*RESULT_COLUMNS, "_score"]).limit(n).to_list()
     except (RuntimeError, ValueError, OSError) as exc:  # e.g. FTS index not built yet
         _log.debug("fts search failed: %s", exc)
         notes.append("Keyword index unavailable; run `ken add .`.")

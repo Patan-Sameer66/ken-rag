@@ -1,0 +1,229 @@
+{
+  "dataset": "ken-self",
+  "commit": null,
+  "ken_version": "0.1.0",
+  "hardware": "15.6 GB RAM, GPU 0 GB",
+  "questions": 30,
+  "results": [
+    {
+      "config": {
+        "embedder": "nomic-embed-text",
+        "mode": "hybrid",
+        "chunking": "treesitter",
+        "headers": true,
+        "rerank": false
+      },
+      "file_scores": {
+        "recall_at_5": 0.9333333333333333,
+        "recall_at_10": 0.9666666666666667,
+        "mrr": 0.666984126984127,
+        "n": 30
+      },
+      "symbol_scores": {
+        "recall_at_5": 0.6333333333333333,
+        "recall_at_10": 0.8333333333333334,
+        "mrr": 0.5578571428571428,
+        "n": 30
+      },
+      "by_type": {
+        "conceptual": {
+          "recall_at_5": 0.8666666666666667,
+          "recall_at_10": 0.9333333333333333,
+          "mrr": 0.43396825396825395,
+          "n": 15
+        },
+        "cross_file": {
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 0.75,
+          "n": 2
+        },
+        "docs": {
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 1.0,
+          "n": 3
+        },
+        "identifier": {
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 0.9,
+          "n": 10
+        }
+      },
+      "median_query_ms": 182.3,
+      "build_seconds": 551.66,
+      "index_mb": 15.81,
+      "misses": [
+        "c02"
+      ]
+    },
+    {
+      "config": {
+        "embedder": "nomic-embed-text",
+        "mode": "vector",
+        "chunking": "treesitter",
+        "headers": true,
+        "rerank": false
+      },
+      "file_scores": {
+        "recall_at_5": 0.9,
+        "recall_at_10": 0.9333333333333333,
+        "mrr": 0.6511111111111112,
+        "n": 30
+      },
+      "symbol_scores": {
+        "recall_at_5": 0.6333333333333333,
+        "recall_at_10": 0.7333333333333333,
+        "mrr": 0.5423148148148148,
+        "n": 30
+      },
+      "by_type": {
+        "conceptual": {
+          "recall_at_5": 0.8,
+          "recall_at_10": 0.8666666666666667,
+          "mrr": 0.41333333333333333,
+          "n": 15
+        },
+        "cross_file": {
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 0.6666666666666666,
+          "n": 2
+        },
+        "docs": {
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 0.8333333333333334,
+          "n": 3
+        },
+        "identifier": {
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 0.95,
+          "n": 10
+        }
+      },
+      "median_query_ms": 159.9,
+      "build_seconds": 7.38,
+      "index_mb": 18.12,
+      "misses": [
+        "c02",
+        "c07"
+      ]
+    },
+    {
+      "config": {
+        "embedder": "nomic-embed-text",
+        "mode": "fts",
+        "chunking": "treesitter",
+        "headers": true,
+        "rerank": false
+      },
+      "file_scores": {
+        "recall_at_5": 0.8666666666666667,
+        "recall_at_10": 0.9333333333333333,
+        "mrr": 0.6375,
+        "n": 30
+      },
+      "symbol_scores": {
+        "recall_at_5": 0.6333333333333333,
+        "recall_at_10": 0.7,
+        "mrr": 0.5142063492063492,
+        "n": 30
+      },
+      "by_type": {
+        "conceptual": {
+          "recall_at_5": 0.8,
+          "recall_at_10": 0.9333333333333333,
+          "mrr": 0.4583333333333333,
+          "n": 15
+        },
+        "cross_file": {
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 0.625,
+          "n": 2
+        },
+        "docs": {
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 0.8333333333333334,
+          "n": 3
+        },
+        "identifier": {
+          "recall_at_5": 0.9,
+          "recall_at_10": 0.9,
+          "mrr": 0.85,
+          "n": 10
+        }
+      },
+      "median_query_ms": 18.9,
+      "build_seconds": 5.07,
+      "index_mb": 9.01,
+      "misses": [
+        "c13",
+        "i09"
+      ]
+    },
+    {
+      "config": {
+        "embedder": "-",
+        "mode": "grep",
+        "chunking": "treesitter",
+        "headers": true,
+        "rerank": false
+      },
+      "file_scores": {
+        "recall_at_5": 0.5666666666666667,
+        "recall_at_10": 0.6,
+        "mrr": 0.2777777777777778,
+        "n": 30
+      },
+      "symbol_scores": null,
+      "by_type": {
+        "conceptual": {
+          "recall_at_5": 0.5333333333333333,
+          "recall_at_10": 0.5333333333333333,
+          "mrr": 0.23777777777777775,
+          "n": 15
+        },
+        "cross_file": {
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 0.6,
+          "n": 2
+        },
+        "docs": {
+          "recall_at_5": 0.6666666666666666,
+          "recall_at_10": 0.6666666666666666,
+          "mrr": 0.39999999999999997,
+          "n": 3
+        },
+        "identifier": {
+          "recall_at_5": 0.5,
+          "recall_at_10": 0.6,
+          "mrr": 0.23666666666666666,
+          "n": 10
+        }
+      },
+      "median_query_ms": 637.8,
+      "build_seconds": null,
+      "index_mb": null,
+      "misses": [
+        "c02",
+        "c04",
+        "c05",
+        "c08",
+        "c09",
+        "c12",
+        "c13",
+        "i05",
+        "i08",
+        "i09",
+        "i10",
+        "d03"
+      ]
+    }
+  ]
+}
