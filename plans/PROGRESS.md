@@ -11,6 +11,7 @@
 
 ## Resume on a new machine (2026-11-18 move)
 Everything needed is in this git repo (code, `plans/`, `CLAUDE.md`, specs, eval datasets/results, 18 tags). Nothing is lost by clearing the conversation: PROGRESS.md + LAUNCH-CHECKLIST.md are the hand-off.
+**Quick path:** after copying the folder, run `bash scripts/setup-new-machine.sh` — it checks git/uv/Ollama, prunes stale worktrees, runs `uv sync` + the test suite, and pulls both embedders (steps 1–3 below). Then do steps 4–6.
 1. Copy the whole folder (keep `.git/`), or push `main` + tags to a remote and clone (`git push --all && git push --tags`).
    Not needed on the new machine: `.venv/`, `.ken/`, `.claude/worktrees/` (stale agent worktrees — run `git worktree prune` after the move; branches `claude/p2-ingest-*` and `worktree-agent-*` are merged/obsolete and can be deleted).
 2. Install: `uv` (Python 3.10–3.14 works; uv fetches 3.12), git, Ollama; then `uv sync` and `uv run pytest -q` (expect ~680 passed, Ollama-live tests skipped until `ollama serve`).
