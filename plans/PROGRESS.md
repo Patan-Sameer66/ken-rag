@@ -6,10 +6,18 @@
 ## Current
 - **Phase:** P0-P13c built. All deferred checks + release decisions are in `plans/LAUNCH-CHECKLIST.md`; `v1.0.0` not tagged yet (needs those decisions).
 - **Last finished task:** checklist §1 started: P6b eval with nomic-embed-text (hybrid R@5 93%, vector 90%, keyword 87%, grep 57%; gate passes at the boundary) + fixes found by the real run (lance score warnings, eval labels, embedding batch split/retry, eval fails on unembedded configs).
-- **Next task:** finish §1: rerun `uv run ken eval eval/datasets/ken-self.yaml --embedders qwen3-embedding:0.6b --modes hybrid,vector` (CPU-only: slow, ~1 h), compare with `eval/results/ken-self-20261117-104113.md`, write `eval/DECISION.md`, update README numbers. Chat models are NOT compared here (user: tested in the VMs).
-  - User priority: build the complete v1 first; real runtime testing later.
-  - Embedder model not pulled yet (`ollama pull nomic-embed-text`) - user will do it or ask before P4.
-- **Blockers / notes:** Ollama installed but not running (`ollama serve`). `uv` network calls need `UV_SYSTEM_CERTS=1`. No `gh` CLI (local git only). Docker image `docker/Dockerfile.clean` written but not built yet (built in P12a).
+- **Next task:** finish checklist §1: the qwen3-embedding:0.6b rerun was **interrupted on 2026-11-17 (session ended, no result)** — rerun `uv run ken eval eval/datasets/ken-self.yaml --embedders qwen3-embedding:0.6b --modes hybrid,vector` (slow on CPU-only: ~1 h; much faster with a GPU), compare with `eval/results/ken-self-20261117-104113.md` (nomic), write `eval/DECISION.md`, update README numbers. Chat models are NOT compared on the dev box (user: tested in the VMs).
+- **Blockers / notes:** user moved to a new machine on 2026-11-18 -> see "Resume on a new machine" below. No `gh` CLI on the old host (local git only).
+
+## Resume on a new machine (2026-11-18 move)
+Everything needed is in this git repo (code, `plans/`, `CLAUDE.md`, specs, eval datasets/results, 18 tags). Nothing is lost by clearing the conversation: PROGRESS.md + LAUNCH-CHECKLIST.md are the hand-off.
+1. Copy the whole folder (keep `.git/`), or push `main` + tags to a remote and clone (`git push --all && git push --tags`).
+   Not needed on the new machine: `.venv/`, `.ken/`, `.claude/worktrees/` (stale agent worktrees — run `git worktree prune` after the move; branches `claude/p2-ingest-*` and `worktree-agent-*` are merged/obsolete and can be deleted).
+2. Install: `uv` (Python 3.10–3.14 works; uv fetches 3.12), git, Ollama; then `uv sync` and `uv run pytest -q` (expect ~680 passed, Ollama-live tests skipped until `ollama serve`).
+3. Models: `ollama pull nomic-embed-text qwen3-embedding:0.6b` (chat models only in VMs).
+4. Old-host quirks in `CLAUDE.md` "Host notes" (UV_SYSTEM_CERTS, Norton SSLKEYLOGFILE) may not apply on the new machine — check and update CLAUDE.md.
+5. Claude Code memory lives OUTSIDE the repo, in `~/.claude/projects/<path-key>/memory/` (old key `E--s-meer-me-projects-ken-rag`). It is a convenience copy of this file's state; optional to copy (put it under the new path's key).
+6. Then tell Claude: "read plans/PROGRESS.md and continue".
 
 ## Waiting on user (HUMAN-GATE)
 - P7 (deferred, do after the build): in a real indexed repo run `claude mcp add ken -- ken mcp`, ask Claude Code 5 conceptual questions (e.g. 'where is X handled'), record here how many times it chose `ken_search` (target >= 4/5; else iterate `src/ken/mcp/descriptions.py`). Needs an embedder pulled (`ollama pull nomic-embed-text`) + `ken add .`, otherwise ken_search runs keyword-only. (Tagged early on user instruction; iterate descriptions if < 4/5.)
