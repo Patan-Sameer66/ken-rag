@@ -4,24 +4,45 @@ __pycache__/
 *.egg-info/
 build/
 dist/
-.vagrant/
 .venv/
+venv/
 .pytest_cache/
 .ruff_cache/
+.mypy_cache/
+.tox/
+.nox/
 .coverage
+.coverage.*
+coverage.xml
 htmlcov/
 
-# ken
+# Secrets / local env (never commit credentials)
+.env
+.env.*
+*.pem
+*.key
+
+# ken (per-project index, cache and debug log)
 .ken/
 
-# eval cache / results scratch
+# eval cache / scratch (results in eval/results/ ARE tracked)
 eval/.cache/
+
+# Clean-machine test VMs
+.vagrant/
+
+# Git transfer bundles, logs
+*.bundle
+*.log
 
 # OS / editors
 .DS_Store
 Thumbs.db
+desktop.ini
+*.swp
+*~
 .vscode/
 .idea/
 
-# Claude Code local state / parallel-session worktrees
+# Claude Code local state (project-scoped plugins, settings) / parallel-session worktrees
 .claude/
