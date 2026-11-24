@@ -60,6 +60,8 @@ def _nvidia_vram_gb(runner: Runner) -> float | None:
             ["nvidia-smi", "--query-gpu=memory.total", "--format=csv,noheader,nounits"],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=NVIDIA_SMI_TIMEOUT_S,
             check=False,
         )

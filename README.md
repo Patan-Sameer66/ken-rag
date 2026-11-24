@@ -78,19 +78,24 @@ search falls back to keyword results and says so.
 
 ## Numbers (measured so far)
 
-Offline retrieval eval on this repository (30 hand-written questions, `eval/datasets/ken-self.yaml`;
-full table in `eval/results/ken-self-keyword-baseline.md`):
+Offline retrieval eval on this repository (30 hand-written questions, `eval/datasets/ken-self.yaml`), CPU-only
+machine (8 cores, no GPU). Decision and full tables: `eval/DECISION.md`.
 
 | config | Recall@5 | Recall@10 | MRR | p50 query |
 |---|---:|---:|---:|---:|
-| ken, keyword-only (no embedder) | 90% | 90% | 0.69 | 13 ms |
-| grep-style keyword count baseline* | 60% | 77% | 0.32 | 172 ms |
+| ken hybrid, `nomic-embed-text` (default) | 93% | 97% | 0.67 | 47 ms |
+| ken hybrid, `qwen3-embedding:0.6b` | 97% | 97% | 0.75 | 77 ms |
+| ken vector-only, `nomic-embed-text` | 90% | 93% | 0.65 | 41 ms |
+| ken keyword-only (no embedder) | 87% | 93% | 0.62 | 9 ms |
+| grep-style keyword count baseline* | 57% | 60% | 0.28 | 26 ms |
 
-\* pure-Python fallback of the ripgrep baseline (ripgrep was not installed on the test machine).
+\* pure-Python fallback of the ripgrep baseline (ripgrep was not on the PATH).
 
-Not measured yet, and therefore not claimed: hybrid/vector numbers with real embedders, reranker gain,
-and the Claude Code with-vs-without-ken agent benchmark (`eval/agent-bench/`, results will go to
-`eval/AGENT-BENCH.md`).
+The optional cross-encoder reranker (`BAAI/bge-reranker-base`) lowered Recall@5 on this dataset and costs ~6.6 s
+per query on CPU, so it is off by default.
+
+Not measured yet, and therefore not claimed: other languages/repos, and the Claude Code with-vs-without-ken agent
+benchmark (`eval/agent-bench/`, results will go to `eval/AGENT-BENCH.md`).
 
 ## Models
 

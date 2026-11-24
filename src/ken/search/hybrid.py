@@ -146,8 +146,12 @@ def _vector_side(
         return [], True
     clause = "vector IS NOT NULL" + (f" AND {where}" if where else "")
     builder = index.table.search(vector).distance_type("cosine").where(clause, prefilter=True)
-    # explicit score column: lance warns on every query when it is auto-projected
-    return builder.select([*RESULT_COLUMNS, "_distance"]).limit(n).to_list(), False
+    try:  # explicit score column: lance warns on every query when it is auto-projected
+        return builder.select([*RESULT_COLUMNS, "_distance"]).limit(n).to_list(), False
+    except (RuntimeError, ValueError, OSError) as exc:  # e.g. query dim != index dim mid-switch
+        _log.warning("vector search failed: %s", exc)
+        notes.append("Semantic search failed on this index; showing keyword matches only.")
+        return [], True
 
 
 def _fts_side(index: Index, plan: QueryPlan, where: str | None, n: int, notes: list[str]) -> list[dict[str, Any]]:

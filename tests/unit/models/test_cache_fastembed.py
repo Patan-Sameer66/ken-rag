@@ -45,6 +45,26 @@ def test_corrupt_cache_is_rebuilt(tmp_path: Path) -> None:
         assert cache.get_many("p", ["k"]) == {"k": [1.0]}
 
 
+def test_locked_cache_is_not_wiped(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import sqlite3
+
+    import ken.models.cache as cache_mod
+
+    path = tmp_path / "c.sqlite"
+    with EmbeddingCache(path) as cache:
+        cache.put_many("p", {"k": [1.0]})
+
+    def locked(_path: Path) -> sqlite3.Connection:
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(cache_mod, "_open", locked)
+    with pytest.raises(KenError, match="database is locked"):
+        EmbeddingCache(path)
+    monkeypatch.undo()
+    with EmbeddingCache(path) as cache:  # healthy cache survived
+        assert cache.get_many("p", ["k"]) == {"k": [1.0]}
+
+
 def test_sqlite_errors_become_ken_errors(tmp_path: Path) -> None:
     cache = EmbeddingCache(tmp_path / "c.sqlite")
     cache.close()

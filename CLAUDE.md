@@ -25,7 +25,7 @@
 - Writes only to project `.ken/`, global config dir, eval cache (exceptions need explicit user yes).
 - Project root = nearest dir with `.ken/meta.json` (a bare `.ken/` is ignored; `~/.ken` belongs to another tool).
 
-## Host notes (Windows 11 Home)
-- `uv` network calls (sync, build, python install) need `UV_SYSTEM_CERTS=1` (HTTPS interception on this machine).
-- Ollama is installed but not auto-started: `ollama serve`.
-- Norton sets `SSLKEYLOGFILE` to a named pipe → any `ssl.create_default_context()` (httpx default) aborts Python with "no OPENSSL_Applink". Always build httpx clients with `verify=ken.models.ollama.safe_ssl_context()`; never plain `httpx.get(...)`.
+## Host notes (Ubuntu Linux, AWS, 8 CPU, no GPU — since 2026-11-24)
+- Tools: `uv` in `~/.local/bin` (add to PATH), Ollama runs as a systemd service (`systemctl status ollama`), CPU-only.
+- No Docker, `gh`, Node on this host. Pulled models: `nomic-embed-text`, `qwen3-embedding:0.6b`.
+- Old Windows-host quirks (`UV_SYSTEM_CERTS=1`, Norton `SSLKEYLOGFILE` pipe) do not apply here; keep using `ken.models.ollama.safe_ssl_context()` for httpx clients anyway (portable).

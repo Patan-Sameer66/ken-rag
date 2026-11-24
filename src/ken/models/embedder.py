@@ -13,6 +13,11 @@ from ken.models.ollama import OllamaClient
 from ken.models.profiles import get_profile, render
 from ken.models.types import EmbedderProfile
 
+
+class InvalidEmbedding(OllamaRequestFailed):
+    """Ollama answered, but the vectors are unusable; retrying smaller batches cannot help."""
+
+
 _log = get_logger("models.embedder")
 DIM_PROBE_TEXT = "ken dimension probe"
 
@@ -96,6 +101,8 @@ class OllamaEmbedder:
         """
         try:
             return self._post_batch(batch)
+        except InvalidEmbedding:  # deterministic model/server problem: splitting only multiplies the wait
+            raise
         except OllamaRequestFailed:
             if len(batch) == 1:
                 raise
@@ -113,16 +120,16 @@ class OllamaEmbedder:
         try:
             floats = [[float(x) for x in v] for v in vectors]
         except (TypeError, ValueError) as exc:
-            raise OllamaRequestFailed(f"Ollama returned a malformed embedding ({self.model})") from exc
+            raise InvalidEmbedding(f"Ollama returned a malformed embedding ({self.model})") from exc
         return [self._checked(v) for v in floats]
 
     def _checked(self, vector: list[float]) -> list[float]:
         if not vector:
-            raise OllamaRequestFailed(f"Ollama returned an empty embedding ({self.model})")
+            raise InvalidEmbedding(f"Ollama returned an empty embedding ({self.model})")
         if self._dim is None:
             self._dim = len(vector)
         elif len(vector) != self._dim:
-            raise OllamaRequestFailed(f"Embedding size changed from {self._dim} to {len(vector)} ({self.model})")
+            raise InvalidEmbedding(f"Embedding size changed from {self._dim} to {len(vector)} ({self.model})")
         return vector
 
 

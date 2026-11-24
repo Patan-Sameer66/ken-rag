@@ -1,0 +1,222 @@
+{
+  "dataset": "ken-self",
+  "commit": null,
+  "ken_version": "0.1.0",
+  "hardware": "15.3 GB RAM, GPU 0 GB",
+  "questions": 30,
+  "results": [
+    {
+      "config": {
+        "embedder": "nomic-embed-text",
+        "mode": "hybrid",
+        "chunking": "treesitter",
+        "headers": true,
+        "rerank": true
+      },
+      "file_scores": {
+        "recall_at_5": 0.8666666666666667,
+        "recall_at_10": 0.9333333333333333,
+        "mrr": 0.5489285714285714,
+        "n": 30
+      },
+      "symbol_scores": {
+        "recall_at_5": 0.6666666666666666,
+        "recall_at_10": 0.8333333333333334,
+        "mrr": 0.42503968253968255,
+        "n": 30
+      },
+      "by_type": {
+        "conceptual": {
+          "recall_at_5": 0.8666666666666667,
+          "recall_at_10": 0.9333333333333333,
+          "mrr": 0.46174603174603174,
+          "n": 15
+        },
+        "cross_file": {
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 1.0,
+          "n": 2
+        },
+        "docs": {
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 1.0,
+          "n": 3
+        },
+        "identifier": {
+          "recall_at_5": 0.8,
+          "recall_at_10": 0.9,
+          "mrr": 0.4541666666666667,
+          "n": 10
+        }
+      },
+      "median_query_ms": 6625.9,
+      "build_seconds": 3.26,
+      "index_mb": 18.35,
+      "misses": [
+        "c02",
+        "i10"
+      ]
+    },
+    {
+      "config": {
+        "embedder": "nomic-embed-text",
+        "mode": "hybrid",
+        "chunking": "treesitter",
+        "headers": true,
+        "rerank": false
+      },
+      "file_scores": {
+        "recall_at_5": 0.9333333333333333,
+        "recall_at_10": 0.9666666666666667,
+        "mrr": 0.6697619047619047,
+        "n": 30
+      },
+      "symbol_scores": {
+        "recall_at_5": 0.6333333333333333,
+        "recall_at_10": 0.8333333333333334,
+        "mrr": 0.5578571428571428,
+        "n": 30
+      },
+      "by_type": {
+        "conceptual": {
+          "recall_at_5": 0.8666666666666667,
+          "recall_at_10": 0.9333333333333333,
+          "mrr": 0.4395238095238095,
+          "n": 15
+        },
+        "cross_file": {
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 0.75,
+          "n": 2
+        },
+        "docs": {
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 1.0,
+          "n": 3
+        },
+        "identifier": {
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 0.9,
+          "n": 10
+        }
+      },
+      "median_query_ms": 47.9,
+      "build_seconds": 1.21,
+      "index_mb": 18.29,
+      "misses": [
+        "c02"
+      ]
+    },
+    {
+      "config": {
+        "embedder": "qwen3-embedding:0.6b",
+        "mode": "hybrid",
+        "chunking": "treesitter",
+        "headers": true,
+        "rerank": true
+      },
+      "file_scores": {
+        "recall_at_5": 0.8666666666666667,
+        "recall_at_10": 0.9666666666666667,
+        "mrr": 0.5850396825396825,
+        "n": 30
+      },
+      "symbol_scores": {
+        "recall_at_5": 0.6333333333333333,
+        "recall_at_10": 0.8666666666666667,
+        "mrr": 0.44675925925925924,
+        "n": 30
+      },
+      "by_type": {
+        "conceptual": {
+          "recall_at_5": 0.8666666666666667,
+          "recall_at_10": 1.0,
+          "mrr": 0.533968253968254,
+          "n": 15
+        },
+        "cross_file": {
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 1.0,
+          "n": 2
+        },
+        "docs": {
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 1.0,
+          "n": 3
+        },
+        "identifier": {
+          "recall_at_5": 0.8,
+          "recall_at_10": 0.9,
+          "mrr": 0.4541666666666667,
+          "n": 10
+        }
+      },
+      "median_query_ms": 6638.8,
+      "build_seconds": 4.17,
+      "index_mb": 21.38,
+      "misses": [
+        "i10"
+      ]
+    },
+    {
+      "config": {
+        "embedder": "qwen3-embedding:0.6b",
+        "mode": "hybrid",
+        "chunking": "treesitter",
+        "headers": true,
+        "rerank": false
+      },
+      "file_scores": {
+        "recall_at_5": 0.9666666666666667,
+        "recall_at_10": 0.9666666666666667,
+        "mrr": 0.75,
+        "n": 30
+      },
+      "symbol_scores": {
+        "recall_at_5": 0.7666666666666667,
+        "recall_at_10": 0.8666666666666667,
+        "mrr": 0.6280555555555555,
+        "n": 30
+      },
+      "by_type": {
+        "conceptual": {
+          "recall_at_5": 0.9333333333333333,
+          "recall_at_10": 0.9333333333333333,
+          "mrr": 0.6277777777777778,
+          "n": 15
+        },
+        "cross_file": {
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 1.0,
+          "n": 2
+        },
+        "docs": {
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 0.75,
+          "n": 3
+        },
+        "identifier": {
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 0.8833333333333334,
+          "n": 10
+        }
+      },
+      "median_query_ms": 73.6,
+      "build_seconds": 1.24,
+      "index_mb": 21.4,
+      "misses": [
+        "c13"
+      ]
+    }
+  ]
+}

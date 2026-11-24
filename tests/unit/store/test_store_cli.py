@@ -61,7 +61,8 @@ def test_add_subfolder_updates_parent_index(repo: Path) -> None:
     (repo / "sub").mkdir()
     (repo / "sub" / "x.py").write_text("def x():\n    pass\n", encoding="utf-8")
     result = invoke("add", "sub")
-    assert "inside the index" in result.output and "1 new" in result.output
+    output = " ".join(result.output.split())  # long tmp paths make rich wrap lines
+    assert "inside the index" in output and "1 new" in output
     assert not (repo / "sub" / ".ken").exists()
 
 

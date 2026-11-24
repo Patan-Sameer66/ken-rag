@@ -10,6 +10,7 @@ from ken.answer.context import build_context
 from ken.answer.prompt import GROUNDED_SYSTEM, grounded_messages, plan_budget
 from ken.answer.repomap import build_repo_map
 from ken.config import Settings
+from ken.mcp.guard import ServeGuard
 from ken.models.embedder import Embedder
 from ken.models.llm import GenOptions, LLMBackend, Message
 from ken.search.hybrid import search
@@ -47,12 +48,16 @@ def prepare(
         snippet_lines=10_000,  # the context builder re-reads full chunk lines; snippets are only a fallback
         snippet_chars=100_000,
     )
-    pack = build_context(index, response.results, budget.context)
-    repo_map = build_repo_map(index, budget.repo_map) if budget.repo_map else ""
+    # Same serve-time guard as MCP: an old index must not leak now-ignored or secret-bearing chunks.
+    guard = ServeGuard.for_root(index.root, settings)
+    results, withheld = guard.filter(response.results)
+    notes = response.notes + ((f"{withheld} result(s) withheld by current ignore/secret rules.",) if withheld else ())
+    pack = build_context(index, results, budget.context)
+    repo_map = build_repo_map(index, budget.repo_map, guard.path_allowed) if budget.repo_map else ""
     return Prepared(
         messages=tuple(grounded_messages(question, pack.render(), repo_map)),
         sources=sources_from_pack(pack),
-        notes=response.notes,
+        notes=notes,
         num_ctx=num_ctx,
         dropped=pack.dropped,
     )

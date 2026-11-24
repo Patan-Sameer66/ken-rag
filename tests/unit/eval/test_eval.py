@@ -69,6 +69,23 @@ def test_dataset_validation(tmp_path: Path) -> None:
 # -- baseline ------------------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"name": "/etc/evil"},
+        {"name": "../../escape"},
+        {"commit": "--upload-pack=touch /tmp/pwned"},
+        {"commit": 1234567},
+        {"repo_url": "-oProxyCommand=evil"},
+    ],
+)
+def test_dataset_rejects_unsafe_values(tmp_path: Path, override: dict) -> None:
+    good = [{"text": "where?", "expected": [{"file": "a.py"}]}]
+    data = {"name": "ok", "repo_url": "https://example.com/r.git", "commit": "abcdef1", "questions": good}
+    with pytest.raises(ConfigError, match="invalid"):
+        load_dataset(write_yaml(tmp_path / "x.yaml", {**data, **override}))
+
+
 def test_keywords_drop_stopwords() -> None:
     assert keywords("where are retries handled in the client?") == ["retries", "client"]
 

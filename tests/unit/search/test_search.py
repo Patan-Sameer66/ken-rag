@@ -175,3 +175,11 @@ def test_find_symbol_cites_method_lines_inside_whole_class_chunk(setup) -> None:
     (hit,) = find_symbol(index, "getUserToken")
     assert (hit.line_start, hit.line_end) == (2, 4) and hit.symbol_type == "method"
     assert hit.snippet.startswith("    def getUserToken") and "revoke" not in hit.snippet
+
+
+def test_vector_dim_mismatch_degrades_to_keyword(setup) -> None:
+    index, _, settings = setup
+    wrong = FakeEmbedder(profile=get_profile(settings.embed.model), dimension=7)  # index has 16-dim vectors
+    response = search(index, wrong, "getUserToken", k=3)
+    assert response.degraded and response.results
+    assert any("keyword matches only" in note for note in response.notes)

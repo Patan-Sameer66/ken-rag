@@ -1,0 +1,115 @@
+{
+  "dataset": "ken-self",
+  "commit": null,
+  "ken_version": "0.1.0",
+  "hardware": "15.3 GB RAM, GPU 0 GB",
+  "questions": 30,
+  "results": [
+    {
+      "config": {
+        "embedder": "qwen3-embedding:0.6b",
+        "mode": "hybrid",
+        "chunking": "treesitter",
+        "headers": true,
+        "rerank": false
+      },
+      "file_scores": {
+        "recall_at_5": 0.9666666666666667,
+        "recall_at_10": 0.9666666666666667,
+        "mrr": 0.75,
+        "n": 30
+      },
+      "symbol_scores": {
+        "recall_at_5": 0.7666666666666667,
+        "recall_at_10": 0.8666666666666667,
+        "mrr": 0.6280555555555555,
+        "n": 30
+      },
+      "by_type": {
+        "conceptual": {
+          "recall_at_5": 0.9333333333333333,
+          "recall_at_10": 0.9333333333333333,
+          "mrr": 0.6277777777777778,
+          "n": 15
+        },
+        "cross_file": {
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 1.0,
+          "n": 2
+        },
+        "docs": {
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 0.75,
+          "n": 3
+        },
+        "identifier": {
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 0.8833333333333334,
+          "n": 10
+        }
+      },
+      "median_query_ms": 77.3,
+      "build_seconds": 481.96,
+      "index_mb": 19.01,
+      "misses": [
+        "c13"
+      ]
+    },
+    {
+      "config": {
+        "embedder": "qwen3-embedding:0.6b",
+        "mode": "vector",
+        "chunking": "treesitter",
+        "headers": true,
+        "rerank": false
+      },
+      "file_scores": {
+        "recall_at_5": 0.9666666666666667,
+        "recall_at_10": 0.9666666666666667,
+        "mrr": 0.74,
+        "n": 30
+      },
+      "symbol_scores": {
+        "recall_at_5": 0.7333333333333333,
+        "recall_at_10": 0.9333333333333333,
+        "mrr": 0.6253174603174603,
+        "n": 30
+      },
+      "by_type": {
+        "conceptual": {
+          "recall_at_5": 0.9333333333333333,
+          "recall_at_10": 0.9333333333333333,
+          "mrr": 0.6444444444444444,
+          "n": 15
+        },
+        "cross_file": {
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 0.6666666666666666,
+          "n": 2
+        },
+        "docs": {
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 0.5666666666666667,
+          "n": 3
+        },
+        "identifier": {
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 0.95,
+          "n": 10
+        }
+      },
+      "median_query_ms": 69.8,
+      "build_seconds": 1.26,
+      "index_mb": 21.33,
+      "misses": [
+        "c12"
+      ]
+    }
+  ]
+}

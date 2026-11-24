@@ -138,3 +138,30 @@ def test_oversized_filters_rejected(repo: Path, make_service) -> None:
         service.search("retry", path_glob="a" * 500)
     with pytest.raises(KenError, match="wildcards"):
         service.search("retry", path_glob="*?" * 10)
+
+
+def test_embedder_switch_while_running_reloads_settings(repo: Path) -> None:
+    import dataclasses
+
+    from ken.mcp.service import KenService
+    from ken.store.reindex import reindex_folder
+
+    model = {"name": None}
+
+    def loader(root):
+        settings = settings_loader()(root)
+        if model["name"] is None:
+            return settings
+        return dataclasses.replace(settings, embed=dataclasses.replace(settings.embed, model=model["name"]))
+
+    service = KenService(repo, embedder_factory=fake_embedder, settings_loader=loader, check_interval_s=60.0)
+    try:
+        assert not service.search("retry").data["degraded"]
+        model["name"] = "qwen3-embedding:0.6b"  # `ken model embedder ...` + `ken reindex` in another shell
+        switched = loader(repo)
+        reindex_folder(repo, switched, fake_embedder(switched))
+        after = service.search("retry")
+        assert not after.data["degraded"], after.text
+        assert "ken reindex" not in after.text
+    finally:
+        service.close()

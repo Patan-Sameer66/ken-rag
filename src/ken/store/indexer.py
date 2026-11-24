@@ -96,14 +96,18 @@ def index_folder(
     *,
     progress: ProgressFn | None = None,
     embed_progress: EmbedProgressFn | None = None,
+    embed_limit: int | None = None,
 ) -> AddReport:
-    """Index incrementally. The caller must hold `write_lock(index.root)` (see `add_folder`)."""
+    """Index incrementally. The caller must hold `write_lock(index.root)` (see `add_folder`).
+
+    `embed_limit` caps phase 2 (rows embedded this run); the rest stays pending for the next run.
+    """
     started = time.perf_counter()
     run = _Run(index, settings, embedder, progress or (lambda rel, status: None))
     run.run()
     embedded, error = 0, None
     try:
-        embedded = embed_pending(index, embedder, embed_progress)
+        embedded = embed_pending(index, embedder, embed_progress, limit=embed_limit)
     except KenError as exc:  # rows + FTS are already usable; report and let the next run continue
         error = str(exc)
     finally:  # even on Ctrl-C / unexpected errors the flag and FTS reflect what is on disk
@@ -115,13 +119,18 @@ def index_folder(
     )
 
 
-def embed_pending(index: Index, embedder: Embedder, progress: EmbedProgressFn | None = None) -> int:
-    """Phase 2: give every NULL-vector row a vector. Returns how many rows were embedded."""
+def embed_pending(
+    index: Index, embedder: Embedder, progress: EmbedProgressFn | None = None, *, limit: int | None = None
+) -> int:
+    """Phase 2: give NULL-vector rows a vector (all of them, or at most `limit`). Returns rows embedded."""
     total = index.count("vector IS NULL")
+    if limit is not None:
+        total = min(total, limit)
     done = 0
     attempted: set[str] = set()
     while True:
-        ids, texts = index.pending(EMBED_BATCH)
+        batch = EMBED_BATCH if limit is None else min(EMBED_BATCH, limit - done)
+        ids, texts = index.pending(batch) if batch > 0 else ([], [])
         if not ids:
             return done
         if attempted.issuperset(ids):

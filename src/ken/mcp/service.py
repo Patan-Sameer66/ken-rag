@@ -95,11 +95,14 @@ class KenService:
             index, settings = self._open()
             embedder = self._search_embedder(index, settings, notes)
         outcome = self._freshen(index, settings, embedder, allow_write=True)
+        query_embedder = _embed_outside_lock(embedder, query)  # slow on a cold model: never under `_lock`
         with self._lock:
             index, settings = self._open()  # follow a switch that happened meanwhile
+            if not self._embedder_matches(index, settings):
+                query_embedder = None  # switched to another embedder meanwhile: keyword results only
             response = hybrid_search(
                 index,
-                embedder,
+                query_embedder,
                 query,
                 k=max(1, min(MAX_K, int(k))),
                 filters=filters,
@@ -156,26 +159,26 @@ class KenService:
                 "embedding_pct": round(100.0 * embedded / total, 1) if total else 100.0,
                 "indexed_at": meta.indexed_at,
                 "git_commit": meta.git_commit,
-                "git_head": repo_info(index.root).head,
-                "stale_files": detect_stale(index, settings).count,
                 "schema_version": meta.schema_version,
                 "ken_version": meta.ken_version,
             }
+        data["git_head"] = repo_info(index.root).head  # git subprocess + tree scan: outside `_lock`
+        data["stale_files"] = detect_stale(index, settings).count
         return ToolOutput(render.status_text(data), data)
 
     def close(self) -> None:
         with self._lock:
-            if self._embedder is not None:
-                getattr(self._embedder, "close", lambda: None)()
-            self._embedder = None
+            self._drop_embedder()
 
     # -- internals ----------------------------------------------------------------------------
 
     def _open(self) -> tuple[Index, Settings]:
         if self._index is not None and self._settings is not None:
             try:
-                if self._index.reopen_if_switched():
+                if self._index.reopen_if_switched():  # `ken reindex` / `ken model embedder` ran meanwhile
                     self._guard = None
+                    self._settings = self._settings_loader(self._index.root)
+                    self._drop_embedder()
                 return self._index, self._settings
             except NoIndex:
                 self._reset()
@@ -187,6 +190,12 @@ class KenService:
         self._index = Index.open(root, settings, check_embedder=False)
         self._settings = settings
         return self._index, settings
+
+    def _drop_embedder(self) -> None:
+        if self._embedder is not None:
+            getattr(self._embedder, "close", lambda: None)()
+        self._embedder = None
+        self._embedder_error = None
 
     def _reset(self) -> None:
         self._index = self._settings = self._guard = None
@@ -261,6 +270,35 @@ class KenService:
         if self._guard is None:
             self._guard = ServeGuard.for_root(index.root, settings)
         return self._guard
+
+
+class _PrecomputedQuery:
+    """Embedder view whose query vector (or failure) was computed before taking the service lock."""
+
+    def __init__(self, inner: Embedder, vector: list[float] | None, error: KenError | None) -> None:
+        self.profile = inner.profile
+        self._inner, self._vector, self._error = inner, vector, error
+
+    def dim(self) -> int:
+        return self._inner.dim()
+
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        return self._inner.embed_documents(texts)
+
+    def embed_query(self, text: str) -> list[float]:
+        if self._error is not None:
+            raise self._error
+        assert self._vector is not None
+        return self._vector
+
+
+def _embed_outside_lock(embedder: Embedder | None, query: str) -> Embedder | None:
+    if embedder is None:
+        return None
+    try:
+        return _PrecomputedQuery(embedder, embedder.embed_query(query), None)
+    except KenError as exc:  # hybrid search turns this into a keyword-only note, as before
+        return _PrecomputedQuery(embedder, None, exc)
 
 
 def _clean_query(query: str) -> str:

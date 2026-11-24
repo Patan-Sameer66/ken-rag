@@ -137,6 +137,19 @@ def test_dim_change_raises() -> None:
         emb.embed_query("b")
 
 
+def test_invalid_embedding_is_not_split_and_retried() -> None:
+    class EmptyVectors(FakeOllama):
+        def __call__(self, request: httpx.Request) -> httpx.Response:
+            with self._lock:
+                self.requests.append(json.loads(request.content))
+            return httpx.Response(200, json={"embeddings": [[] for _ in json.loads(request.content)["input"]]})
+
+    fake = EmptyVectors()
+    with pytest.raises(OllamaRequestFailed, match="empty embedding"):
+        make(fake, batch=8).embed_documents(["a"] * 8)
+    assert len(fake.requests) == 1  # no 8 -> 4+4 -> ... cascade
+
+
 def test_missing_model() -> None:
     client = OllamaClient(
         "http://o.test",

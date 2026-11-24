@@ -34,9 +34,15 @@ class _File:
         return 0 if self.kind == "code" else 1
 
 
-def build_repo_map(index: Index, budget: int) -> str:
-    """The most detailed map that fits `budget` tokens ("" if not even the header fits)."""
-    return render_repo_map(_load(index), budget)
+def build_repo_map(index: Index, budget: int, allowed: Callable[[str], bool] | None = None) -> str:
+    """The most detailed map that fits `budget` tokens ("" if not even the header fits).
+
+    `allowed(rel_path)` drops files the current ignore/deny rules would refuse (serve-time guard).
+    """
+    files = _load(index)
+    if allowed is not None:
+        files = [f for f in files if allowed(f.rel_path)]
+    return render_repo_map(files, budget)
 
 
 def render_repo_map(files: list[_File], budget: int) -> str:

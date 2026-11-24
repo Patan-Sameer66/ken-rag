@@ -46,6 +46,8 @@ class EmbeddingCache:
         self._lock = threading.Lock()
         try:
             self._db = _open(path)
+        except sqlite3.OperationalError as exc:  # locked / unopenable: a healthy cache must not be wiped
+            raise _guarded_error(exc) from exc
         except sqlite3.DatabaseError as exc:  # corrupt / not a database: the cache is disposable
             _log.warning("embedding cache %s unreadable (%s); rebuilding", path, exc)
             _remove(path)
@@ -150,10 +152,14 @@ def _guarded(operation):
     try:
         return operation()
     except sqlite3.Error as exc:
-        raise KenError(
-            f"Embedding cache error: {exc}",
-            "Close other ken processes and retry; delete .ken/cache/ to reset the cache.",
-        ) from exc
+        raise _guarded_error(exc) from exc
+
+
+def _guarded_error(exc: sqlite3.Error) -> KenError:
+    return KenError(
+        f"Embedding cache error: {exc}",
+        "Close other ken processes and retry; delete .ken/cache/ to reset the cache.",
+    )
 
 
 def _remove(path: Path) -> None:

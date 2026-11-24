@@ -171,6 +171,15 @@ def test_oneshot_prompt_fits_window_and_has_map(project) -> None:
     assert total <= 4096 - settings.llm.answer_reserve_tokens
 
 
+def test_oneshot_withholds_files_ignored_after_indexing(project) -> None:
+    index, embedder, settings = project
+    (index.root / ".kenignore").write_text("secret_dir/\n", encoding="utf-8")  # rule added after the index
+    llm = FakeLLM(model_info=ModelInfo(name="f", context_length=8192, supports_tools=False))
+    prepared = prepare(index, embedder, llm, settings, "hidden function in secret_dir")
+    assert all(not s.location.startswith("secret_dir/") for s in prepared.sources)
+    assert "hidden.py" not in prepared.messages[-1].content  # neither as a source nor in the repo map
+
+
 # -- CLI ---------------------------------------------------------------------------------------
 
 

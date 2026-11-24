@@ -16,6 +16,7 @@ questions:
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -24,6 +25,10 @@ import yaml
 from ken.errors import ConfigError
 
 QUESTION_TYPES = ("conceptual", "identifier", "cross_file", "docs")
+# Dataset values become cache paths and git arguments: keep them inert.
+_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+_COMMIT = re.compile(r"[0-9a-f]{7,40}")
+_URL = re.compile(r"(https://|ssh://|git@|file://)[^\s]+")
 
 
 @dataclass(frozen=True)
@@ -66,12 +71,20 @@ def load_dataset(path: Path) -> Dataset:
     if len({q.id for q in questions}) != len(questions):
         raise ConfigError(f"{path}: question ids must be unique.")
     return Dataset(
-        name=str(raw.get("name") or path.stem),
+        name=_checked(raw.get("name") or path.stem, _NAME, "name", path),
         questions=questions,
-        repo_url=raw.get("repo_url"),
-        commit=raw.get("commit"),
+        repo_url=_checked(raw.get("repo_url"), _URL, "repo_url", path),
+        commit=_checked(raw.get("commit"), _COMMIT, "commit", path),
         repo_path=resolved,
     )
+
+
+def _checked(value: object, pattern: re.Pattern[str], field: str, path: Path) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str) or not pattern.fullmatch(value):
+        raise ConfigError(f"{path}: invalid `{field}` {value!r} (must match {pattern.pattern}).")
+    return value
 
 
 def _question(raw: object, number: int, path: Path) -> Question:

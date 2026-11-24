@@ -4,21 +4,24 @@
 > Run `git status` first; recover any uncommitted work before new tasks. Update this file in the same commit as every task.
 
 ## Current
-- **Phase:** P0-P13c built. All deferred checks + release decisions are in `plans/LAUNCH-CHECKLIST.md`; `v1.0.0` not tagged yet (needs those decisions).
-- **Last finished task:** checklist §1 started: P6b eval with nomic-embed-text (hybrid R@5 93%, vector 90%, keyword 87%, grep 57%; gate passes at the boundary) + fixes found by the real run (lance score warnings, eval labels, embedding batch split/retry, eval fails on unembedded configs).
-- **Next task:** finish checklist §1: the qwen3-embedding:0.6b rerun was **interrupted on 2026-11-17 (session ended, no result)** — rerun `uv run ken eval eval/datasets/ken-self.yaml --embedders qwen3-embedding:0.6b --modes hybrid,vector` (slow on CPU-only: ~1 h; much faster with a GPU), compare with `eval/results/ken-self-20261117-104113.md` (nomic), write `eval/DECISION.md`, update README numbers. Chat models are NOT compared on the dev box (user: tested in the VMs).
-- **Blockers / notes:** user moved to a new machine on 2026-11-18 -> see "Resume on a new machine" below. No `gh` CLI on the old host (local git only).
+- **Phase:** P0-P13c built. Post-build checks + release decisions in `plans/LAUNCH-CHECKLIST.md`; `v1.0.0` not tagged yet.
+- **Last finished task (2026-11-24):** moved to a new Linux host (setup below); checklist §1 P6b + P8.4 done -> `eval/DECISION.md` (default stays `nomic-embed-text`, user decision; rerank off); README numbers updated; code review (ECC code-reviewer + python-reviewer) findings fixed (see "Review 2026-11-24"); functional smoke on real Ollama passed (add/status/list/search/--json/incremental add/reindex/clear/MCP stdio incl. auto-refresh; secret file refused).
+- **Next task:** user verifies `eval/datasets/ken-self.yaml` expectations -> tag `phase-6b-done`. Then checklist §2 (P7 HUMAN-GATE: `claude mcp add ken -- ken mcp`, 5 questions), TS/Go datasets, §3 (Docker/VMs; Docker not installed on this host), §4 release decisions.
+- **Blockers / notes:** no Docker, `gh`, GPU on this host. Chat models not pulled (tested in VMs, user decision).
 
-## Resume on a new machine (2026-11-18 move)
-Everything needed is in this git repo (code, `plans/`, `CLAUDE.md`, specs, eval datasets/results, 18 tags). Nothing is lost by clearing the conversation: PROGRESS.md + LAUNCH-CHECKLIST.md are the hand-off.
-**Quick path:** after copying the folder, run `bash scripts/setup-new-machine.sh` — it checks git/uv/Ollama, prunes stale worktrees, runs `uv sync` + the test suite, and pulls both embedders (steps 1–3 below). Then do steps 4–6.
-1. Copy the whole folder (keep `.git/`), or push `main` + tags to a remote and clone (`git push --all && git push --tags`).
-   Not needed on the new machine: `.venv/`, `.ken/`, `.claude/worktrees/` (stale agent worktrees — run `git worktree prune` after the move; branches `claude/p2-ingest-*` and `worktree-agent-*` are merged/obsolete and can be deleted).
-2. Install: `uv` (Python 3.10–3.14 works; uv fetches 3.12), git, Ollama; then `uv sync` and `uv run pytest -q` (expect ~680 passed, Ollama-live tests skipped until `ollama serve`).
-3. Models: `ollama pull nomic-embed-text qwen3-embedding:0.6b` (chat models only in VMs).
-4. Old-host quirks in `CLAUDE.md` "Host notes" (UV_SYSTEM_CERTS, Norton SSLKEYLOGFILE) may not apply on the new machine — check and update CLAUDE.md.
-5. Claude Code memory lives OUTSIDE the repo, in `~/.claude/projects/<path-key>/memory/` (old key `E--s-meer-me-projects-ken-rag`). It is a convenience copy of this file's state; optional to copy (put it under the new path's key).
-6. Then tell Claude: "read plans/PROGRESS.md and continue".
+## Host (since 2026-11-24)
+Ubuntu on AWS, 8 CPU, 15 GB, no GPU. Installed: uv (`~/.local/bin`), Ollama 0.40.18 (systemd service), embedders `nomic-embed-text` + `qwen3-embedding:0.6b`, onnx extra + `BAAI/bge-reranker-base`. ECC (everything-claude-code) Claude Code plugin installed at project scope (`claude plugin install ecc@ecc --scope project`). Fresh-machine steps remain in `scripts/setup-new-machine.sh`.
+
+## Review 2026-11-24 (ECC agents)
+Fixed (each with a regression test that fails on the old code):
+- HIGH eval dataset values (`name`, `commit`, `repo_url`) reached cache paths/`rmtree` and git argv unvalidated -> strict patterns in `eval/dataset.py`; eval git calls use the `ingest/git.py` hardening (`_SAFE_CONFIG`, env, no stdin).
+- MEDIUM `ken ask` one-shot context skipped the serve-time guard -> results + repo map filtered by `ServeGuard`.
+- MEDIUM MCP `_lock` held across `embed_query` (cold model = minutes) and status scans -> query embedded outside the lock; git/stale scans outside the lock.
+- MEDIUM long-running `ken mcp` kept old settings/embedder after `ken model embedder` + `ken reindex` -> settings reload + embedder dropped on index switch.
+- MEDIUM MCP auto-refresh embedded the whole pending backlog under the write lock -> `index_folder(..., embed_limit=)` (MCP: `max_files * REFRESH_ROWS_PER_FILE`).
+- MEDIUM embedding cache: a locked/unopenable DB (`OperationalError`) was treated as corrupt and deleted -> only real corruption rebuilds.
+- LOW vector-query Lance errors failed the search -> keyword fallback with a note; invalid embeddings (empty/malformed/dim change) no longer split-retried; UTF-8 decoding for eval git + nvidia-smi output; dataset `assert` -> `KenError`; one CLI test was wrap-width fragile on long temp paths.
+Open (LOW, not fixed): ServeGuard scans the trimmed snippet (secret cut at the boundary); `ken clear` also deletes a hand-written `.ken/config.toml`; torn read of `index.directory` during a reindex switch (noisy stale count only); eval repo cache rmtree on read-only files; `OllamaClient.stream()` relies on callers closing.
 
 ## Waiting on user (HUMAN-GATE)
 - P7 (deferred, do after the build): in a real indexed repo run `claude mcp add ken -- ken mcp`, ask Claude Code 5 conceptual questions (e.g. 'where is X handled'), record here how many times it chose `ken_search` (target >= 4/5; else iterate `src/ken/mcp/descriptions.py`). Needs an embedder pulled (`ollama pull nomic-embed-text`) + `ken add .`, otherwise ken_search runs keyword-only. (Tagged early on user instruction; iterate descriptions if < 4/5.)

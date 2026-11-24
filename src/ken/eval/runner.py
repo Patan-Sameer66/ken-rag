@@ -16,6 +16,7 @@ from ken.errors import KenError
 from ken.eval.baselines import grep_ranking
 from ken.eval.dataset import Dataset, Question
 from ken.eval.metrics import Hit, Scores, file_ranking, first_hit_rank, median_ms, score
+from ken.ingest.git import _SAFE_CONFIG, _git_env
 from ken.models.cache import CachedEmbedder, EmbeddingCache
 from ken.models.embedder import Embedder, create_embedder
 from ken.models.types import EmbedderProfile
@@ -107,7 +108,8 @@ def prepare_repo(dataset: Dataset, base: Path, say: ProgressFn) -> Path:
         if not dataset.repo_path.is_dir():
             raise KenError(f"Eval repo_path {dataset.repo_path} does not exist.")
         return dataset.repo_path
-    assert dataset.repo_url and dataset.commit
+    if not (dataset.repo_url and dataset.commit):
+        raise KenError(f"Eval dataset {dataset.name} needs `repo_path`, or `repo_url` + `commit`.")
     target = base / "repos" / f"{dataset.name}-{dataset.commit[:12]}"
     if (target / ".git").is_dir() and _git(target, "rev-parse", "HEAD").startswith(dataset.commit):
         return target
@@ -241,7 +243,16 @@ def _git(cwd: Path, *args: str) -> str:
         raise KenError("The eval needs git to fetch the dataset repo.", "Install git or use `repo_path:`.")
     try:
         done = subprocess.run(
-            [git, *args], cwd=cwd, capture_output=True, text=True, timeout=GIT_TIMEOUT_S, check=False
+            [git, *_SAFE_CONFIG, *args],
+            cwd=cwd,
+            env=_git_env(),
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=GIT_TIMEOUT_S,
+            check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise KenError(f"git {' '.join(args)} failed: {exc}") from exc

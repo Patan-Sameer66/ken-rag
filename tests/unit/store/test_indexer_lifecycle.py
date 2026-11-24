@@ -290,3 +290,14 @@ def test_embedding_runs_in_batches(repo: Path, settings, embedder, monkeypatch) 
         index = open_or_create(repo, settings, embedder)
         report = index_folder(index, settings, embedder, embed_progress=lambda d, t: seen.append((d, t)))
     assert report.pending == 0 and len(seen) >= 2 and seen[-1][0] == seen[-1][1] == index.count()
+
+
+def test_embed_limit_leaves_rest_pending(repo: Path, settings, embedder) -> None:
+    from ken.store.indexer import embed_pending
+
+    index, _ = add_folder(repo, settings, embedder)
+    total = index.count()
+    index.table.update(where="true", values={"vector": None})  # simulate an old unembedded backlog
+    assert embed_pending(index, embedder, limit=1) == 1
+    assert index.count("vector IS NULL") == total - 1
+    assert embed_pending(index, embedder) == total - 1

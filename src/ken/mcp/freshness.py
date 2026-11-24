@@ -18,6 +18,7 @@ from ken.store.db import Index, write_lock
 from ken.store.indexer import index_folder
 
 LOCK_WAIT_S = 0.0  # readers never wait for a writer
+REFRESH_ROWS_PER_FILE = 50  # phase-2 cap per refreshed file (older pending rows wait for `ken add`)
 REFRESH_FAILED = "auto-refresh failed; ask the user to run `ken add .` (details: `ken --debug mcp` log)."
 EMBED_FAILED = "changed files are indexed for keyword search only until embedding works (`ken add .`)."
 _log = get_logger("mcp.freshness")
@@ -68,7 +69,8 @@ def refresh(index: Index, settings: Settings, embedder: Embedder | None, max_fil
         with write_lock(index.root, timeout_s=LOCK_WAIT_S):
             # fresh meta: a `ken reindex` may have switched dirs before we got the lock
             writer = Index.open(index.root, settings, check_embedder=False)
-            report = index_folder(writer, settings, embedder)
+            # bounded: an old backlog of unembedded rows must not hold the write lock for minutes
+            report = index_folder(writer, settings, embedder, embed_limit=max_files * REFRESH_ROWS_PER_FILE)
     except IndexLocked:
         return RefreshOutcome(stale=stale.count, locked=True)
     except KenError as exc:  # details stay in the debug log: messages may carry absolute paths
