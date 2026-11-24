@@ -145,11 +145,10 @@ class ContextPiece: rel_path; location; line_start; line_end; symbol; language; 
 class ContextBlock: piece; body; text; truncated: bool; with_outline: bool
 @dataclass(frozen=True)
 class ContextPack: blocks; budget: int; dropped: int;  render() -> str;  tokens -> int
-def context_budget(num_ctx, answer_reserve, overhead_tokens) -> int
 def count_tokens(text) -> int                         # conservative (code) estimate used for all budgets
 def pack(pieces, budget) -> ContextPack               # count_tokens(render()) <= budget, rank order kept
 def build_context(index, results: Sequence[SearchResult], budget) -> ContextPack   # small-to-big
-def build_repo_map(index, budget) -> str              # tree + top-level symbols, degrades to fit
+def build_repo_map(index, budget, allowed=None) -> str  # tree + top-level symbols, degrades to fit; allowed(rel_path) filter
 ```
 Blocks are numbered `### [n] location · symbol` — P9 citations refer to these numbers.
 

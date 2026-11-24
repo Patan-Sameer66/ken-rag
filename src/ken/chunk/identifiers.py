@@ -22,10 +22,6 @@ def identifier_parts(token: str) -> list[str]:
     return [p for p in parts if p]
 
 
-def is_compound(token: str) -> bool:
-    return len(identifier_parts(token)) > 1
-
-
 def expansions(text: str) -> list[str]:
     """Split parts + joined forms of compound identifiers in `text`, deduplicated, stable order.
 

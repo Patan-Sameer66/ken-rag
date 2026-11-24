@@ -27,5 +27,5 @@
 
 ## Host notes (Ubuntu Linux, AWS, 8 CPU, no GPU — since 2026-11-24)
 - Tools: `uv` in `~/.local/bin` (add to PATH), Ollama runs as a systemd service (`systemctl status ollama`), CPU-only.
-- No Docker, `gh`, Node on this host. Pulled models: `nomic-embed-text`, `qwen3-embedding:0.6b`.
+- Node 22 (apt) installed for the ECC plugin hooks. No Docker or `gh` on this host. Pulled models: `nomic-embed-text`, `qwen3-embedding:0.6b`.
 - Old Windows-host quirks (`UV_SYSTEM_CERTS=1`, Norton `SSLKEYLOGFILE` pipe) do not apply here; keep using `ken.models.ollama.safe_ssl_context()` for httpx clients anyway (portable).

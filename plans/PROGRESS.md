@@ -5,12 +5,15 @@
 
 ## Current
 - **Phase:** P0-P13c built. Post-build checks + release decisions in `plans/LAUNCH-CHECKLIST.md`; `v1.0.0` not tagged yet.
-- **Last finished task (2026-11-24):** moved to a new Linux host (setup below); checklist §1 P6b + P8.4 done -> `eval/DECISION.md` (default stays `nomic-embed-text`, user decision; rerank off); README numbers updated; code review (ECC code-reviewer + python-reviewer) findings fixed (see "Review 2026-11-24"); functional smoke on real Ollama passed (add/status/list/search/--json/incremental add/reindex/clear/MCP stdio incl. auto-refresh; secret file refused).
-- **Next task:** user verifies `eval/datasets/ken-self.yaml` expectations -> tag `phase-6b-done`. Then checklist §2 (P7 HUMAN-GATE: `claude mcp add ken -- ken mcp`, 5 questions), TS/Go datasets, §3 (Docker/VMs; Docker not installed on this host), §4 release decisions.
+- **Last finished task (2026-11-24, 2nd pass):** dead code removed; user-style run from the built wheel on a real repo (psf/requests: add/status/search/setup/ask-error, MCP via `claude mcp add` + headless Claude Code); P7 tool-choice measured (0/5, see "P7 result"); push-readiness (sdist excludes internal docs, PyPI metadata, CI matrix 3 OS x py3.10/3.12/3.14 + wheel smoke job, README install-from-clone + honest MCP tip, local paths redacted, merged stray branches deleted, repo-local git author set); suite green on py3.10/3.11/3.12/3.13/3.14 (Linux).
+- **Next task:** user: verify `eval/datasets/ken-self.yaml` -> tag `phase-6b-done`; release decisions in LAUNCH-CHECKLIST §4 (history email, ship `plans/`+specs or not, GitHub URL for README/pyproject). Push to GitHub -> CI is the first real macOS/Windows run.
 - **Blockers / notes:** no Docker, `gh`, GPU on this host. Chat models not pulled (tested in VMs, user decision).
 
+## P7 result (2026-11-24)
+Claude Code (headless `claude -p`, ken via `claude mcp add`, psf/requests 79 files, nomic index): **0/5** conceptual questions used `ken_search` unprompted (all Grep, all answers correct). Same with sharper tool/server descriptions (`mcp/descriptions.py`) and with a project `CLAUDE.md` hint, and with `ToolSearch` allowed. When asked to "use ken", Claude loads the deferred schema via ToolSearch and `ken_search` returns the right function in one call. Cause: Claude Code defers MCP tool schemas (model sees names + server instructions only) and its built-in Grep is good on small repos. README now says so. To retry on a large repo (where grep is weak) before iterating further.
+
 ## Host (since 2026-11-24)
-Ubuntu on AWS, 8 CPU, 15 GB, no GPU. Installed: uv (`~/.local/bin`), Ollama 0.40.18 (systemd service), embedders `nomic-embed-text` + `qwen3-embedding:0.6b`, onnx extra + `BAAI/bge-reranker-base`. ECC (everything-claude-code) Claude Code plugin installed at project scope (`claude plugin install ecc@ecc --scope project`). Fresh-machine steps remain in `scripts/setup-new-machine.sh`.
+Ubuntu on AWS, 8 CPU, 15 GB, no GPU. Installed: uv (`~/.local/bin`), Node 22 (for ECC hooks), Ollama 0.40.18 (systemd service), embedders `nomic-embed-text` + `qwen3-embedding:0.6b`, onnx extra + `BAAI/bge-reranker-base`. ECC (everything-claude-code) Claude Code plugin installed at project scope (`claude plugin install ecc@ecc --scope project`). Fresh-machine steps remain in `scripts/setup-new-machine.sh`.
 
 ## Review 2026-11-24 (ECC agents)
 Fixed (each with a regression test that fails on the old code):
@@ -61,7 +64,7 @@ Open (LOW, not fixed): ServeGuard scans the trimmed snippet (secret cut at the b
 - LanceDB: use `table.create_index("search_text", config=FTS())` (`create_fts_index` deprecated).
 ### P2
 - [x] P2.1 `ingest/types.py` (`SourceFile`) + `ingest/git.py` (`repo_info()` → `GitInfo`; `shutil.which` + `rev-parse`, 5 s timeout, any failure → plain-folder mode).
-- Host quirk: `C:/Users/patan` is itself a git repo, so temp dirs look like repos. Ingest tests set `GIT_CEILING_DIRECTORIES` (autouse fixture in `tests/unit/ingest/conftest.py`).
+- Host quirk: the old host's home folder was itself a git repo, so temp dirs look like repos. Ingest tests set `GIT_CEILING_DIRECTORIES` (autouse fixture in `tests/unit/ingest/conftest.py`).
 - [x] P2.2 `ingest/ignore.py`: `IgnoreRules.for_root(root, extra_deny, toplevel)` + immutable `.enter(rel_dir)`. Order: deny list (absolute, case-insensitive, kenignore cannot override) → `.kenignore` verdict → nested `.gitignore` (+ `.git/info/exclude`, ancestor gitignores up to git toplevel; deeper file wins) → junk dirs. `.kenignore` `!` can rescue gitignored/junk paths.
 - [x] P2.3 `ingest/filters.py`: NUL in first 8 KB, size cap, lockfiles, `*.min.*`/`*.map`, generated marker in first 5 lines, junk dir names.
 - [x] P2.4 `ingest/secrets.py`: `scan_secrets(text) -> tuple[SecretFinding(kind, line, start, end)]` (no secret value stored). Kinds: aws_access_key, private_key, github_token, slack_token, anthropic_key, stripe_key, openai_key, google_api_key. Bounded quantifiers (linear). Walker does NOT drop files on findings; P3b drops overlapping chunks + records warning.
@@ -201,6 +204,7 @@ Open (LOW, not fixed): ServeGuard scans the trimmed snippet (secret cut at the b
 - 2026-11-05 (P4b): tree-sitter pinned to 0.25.2 (0.26.0 node-lifetime crash).
 
 ## Change log (plan mutations)
+- 2026-11-24: INTERFACES — removed unused `context_budget` (superseded by `answer.prompt.plan_budget`); `build_repo_map(index, budget, allowed=None)` path filter (serve-time guard for `ken ask`). Also `index_folder(..., embed_limit=)` / `embed_pending(..., limit=)` (not in INTERFACES).
 - 2026-11-05: user: "all checking can be done after the project" -> P7 tagged `phase-7-done` with its HUMAN-GATE deferred (like P6b); all manual/model checks (P6b eval, P7 Claude Code tool choice, P9/P11 real-model runs, Docker runs) move to a post-build verification pass.
 - 2026-11-05 (P9): INTERFACES — `SearchResult.page_end`; `answer/context.FileView` public (used by agent tools).
 - 2026-11-05 (P8): INTERFACES — `search(..., reranker=)`, `SearchResponse.reranked`, new Answer context section; P8.4 rerank decision deferred with P6b.

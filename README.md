@@ -12,12 +12,19 @@ tool so your agent stops grepping blind. Nothing leaves your machine: models run
 
 ## Install
 
+Requirements: [uv](https://docs.astral.sh/uv/getting-started/installation/) (it fetches a suitable Python,
+3.10–3.14), [Ollama](https://ollama.com/download) running locally, and git (optional, for git-aware status).
+Works on Linux, macOS and Windows.
+
 ```bash
-uv tool install ken-rag
+git clone <this repo> ken-rag && cd ken-rag
+uv tool install .                    # puts `ken` on your PATH (once published: `uv tool install ken-rag`)
+ollama pull nomic-embed-text         # the default embedder (274 MB); `ken setup` can do this for you
 ken setup
 ```
 
-`ken setup` checks Ollama, picks a model for your RAM/GPU, offers to download it, and offers to register
+`ken add` needs Ollama and the embedder for the first index; if Ollama is down later, search falls back to
+keyword results and says so. `ken setup` checks Ollama, picks a model for your RAM/GPU, offers to download it, and offers to register
 ken with Claude Code. It never installs or registers anything without asking.
 
 ## Use it
@@ -46,6 +53,10 @@ or add to the MCP config (Claude Desktop too):
 ```json
 { "mcpServers": { "ken": { "command": "ken", "args": ["mcp"] } } }
 ```
+
+Tip: Claude Code loads MCP tools on demand and, on small repos, usually answers with its built-in Grep
+instead (measured: 0 of 5 unprompted conceptual questions on a 79-file repo, even with a `CLAUDE.md` hint).
+When you ask for it ("use ken to find ..."), it calls `ken_search` and gets cited results in one call.
 
 Tools: `ken_search` (meaning + keywords), `ken_find_symbol` (definitions by name, no model call),
 `ken_status`. All read-only. Small edits are re-indexed automatically before a search; if Ollama is down,
@@ -113,4 +124,4 @@ uv run ruff check .
 scripts/run-docker-scenarios.sh    # clean-machine scenarios (Docker)
 ```
 
-Python 3.10–3.13. MIT licensed.
+CI runs the suite on Linux, macOS and Windows with Python 3.10–3.14. MIT licensed.

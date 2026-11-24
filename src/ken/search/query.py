@@ -23,10 +23,6 @@ class QueryPlan:
     vector_weight: float
     fts_weight: float
 
-    @property
-    def is_identifier_query(self) -> bool:
-        return bool(self.identifiers)
-
 
 def plan_query(query: str) -> QueryPlan:
     identifiers = tuple(dict.fromkeys(_identifier_tokens(query)))

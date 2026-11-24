@@ -65,11 +65,6 @@ def count_tokens(text: str) -> int:
     return estimate_tokens(text, _ESTIMATE_KIND)
 
 
-def context_budget(num_ctx: int, answer_reserve: int, overhead_tokens: int) -> int:
-    """Tokens left for retrieved context: window - answer reserve - prompt/question overhead."""
-    return max(0, num_ctx - answer_reserve - overhead_tokens)
-
-
 # -- packing (pure) -----------------------------------------------------------------------------
 
 

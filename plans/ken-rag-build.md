@@ -9,7 +9,7 @@
 
 ## 0. How to resume after an API limit / new session
 
-1. Open a new Claude Code session in `E:\s@meer\me\projects\ken-rag`.
+1. Open a new Claude Code session in the project folder.
 2. Say: **"Read plans/PROGRESS.md, plans/ken-rag-build.md and plans/INTERFACES.md, then continue the current phase."** (or `/resume-session`).
 3. Agent runs `git status`, `git log --oneline -5`, `git tag -l "phase-*"`.
 4. **Uncommitted changes present** (cut-off mid-task): inspect the diff → if tests pass, commit as `wip(pN): <task> (recovered)`; if broken, finish the task or `git restore` it. Never start new work on a dirty tree.

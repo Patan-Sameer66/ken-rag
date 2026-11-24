@@ -11,7 +11,7 @@ Work top to bottom; tick items here and record results in PROGRESS.md.
 - [ ] TS + Go eval datasets on popular repos (pinned `repo_url` + `commit`), run the eval on all 3 repos (P13a).
 
 ## 2. Agents
-- [ ] **P7 HUMAN-GATE**: `claude mcp add ken -- ken mcp` in an indexed repo; 5 conceptual questions; count `ken_search` choices (target >= 4/5, else iterate `src/ken/mcp/descriptions.py`).
+- [ ] **P7 HUMAN-GATE**: `claude mcp add ken -- ken mcp` in an indexed repo; 5 conceptual questions; count `ken_search` choices (target >= 4/5, else iterate `src/ken/mcp/descriptions.py`). 2026-11-24 headless run on psf/requests: **0/5** (Grep preferred; descriptions + CLAUDE.md hint did not change it; explicit "use ken" works) — retry on a large repo; see PROGRESS "P7 result".
 - [ ] **P13a**: `uv run python scripts/agent_bench.py --dry-run`, then `--yes` (40 paid runs); review `eval/AGENT-BENCH.md`.
       Note: your global `~/.claude` settings/hooks apply to headless runs — run with a clean profile if they add noise.
 - [ ] Plugin: `/plugin marketplace add <repo path or URL>`, `/plugin install ken@ken`, confirm tools + skill load.
@@ -28,7 +28,8 @@ Work top to bottom; tick items here and record results in PROGRESS.md.
   - [ ] local username / paths: `plans/PROGRESS.md` (home dir is a git repo note), `plans/ken-rag-build.md` (absolute project path) -> redact (history keeps them unless rewritten).
   - [ ] host notes (antivirus brand, TLS interception, `UV_SYSTEM_CERTS`) in `CLAUDE.md` + `plans/PROGRESS.md` -> drop or generalize (the `ollama.py` docstring stays).
   - [ ] ship or exclude `plans/`, `ken-rag-spec-v2.md`, `ken-rag-spec-v3.md`, `CLAUDE.md` (internal build logs/specs).
-  - [ ] delete stray branches (`claude/p2-ingest-*`, `worktree-agent-*`) or push only `main`; re-run the sanitizer after any rewrite.
+  - [x] delete stray branches (`claude/p2-ingest-*`, `worktree-agent-*`): both fully merged, deleted 2026-11-24.
+  - [x] local paths redacted in `plans/` (current files; history keeps them unless rewritten); sdist no longer ships `plans/`, specs, CLAUDE.md, eval results.
 - [ ] Record demos (`docs/demos/README.md`); README numbers only from DECISION.md / AGENT-BENCH.md.
 - [ ] Publish the eval dataset as its own repo (needs GitHub; no `gh` on this host).
 - [ ] Remaining security items in PROGRESS (P12b "Open") reviewed.

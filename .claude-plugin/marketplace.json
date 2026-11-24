@@ -6,7 +6,7 @@
     {
       "name": "ken",
       "source": "./plugins/ken",
-      "description": "Semantic + keyword code search over a local ken index (ken_search, ken_find_symbol, ken_status). Needs `uv tool install ken-rag` and `ken add .` in the project."
+      "description": "Semantic + keyword code search over a local ken index (ken_search, ken_find_symbol, ken_status). Needs `ken` on your PATH (see the README install) and `ken add .` in the project."
     }
   ]
 }

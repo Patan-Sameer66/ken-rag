@@ -32,7 +32,7 @@ async def _in_process(service, calls):
 def test_tools_listed_with_agent_descriptions(repo: Path, make_service) -> None:
     tools, _ = anyio.run(_in_process, make_service(repo), [])
     assert set(tools) == {"ken_search", "ken_find_symbol", "ken_status"}
-    assert "don't know the exact" in tools["ken_search"].description
+    assert "Start here for" in tools["ken_search"].description
     assert tools["ken_search"].annotations.read_only_hint is True
     props = tools["ken_search"].input_schema["properties"]
     assert {"query", "k", "lang", "path_glob", "symbol_type"} <= set(props)

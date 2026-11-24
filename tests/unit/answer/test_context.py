@@ -10,7 +10,6 @@ from ken.answer.context import (
     MIN_TRUNCATED_LINES,
     ContextPiece,
     build_context,
-    context_budget,
     count_tokens,
     pack,
 )
@@ -68,11 +67,6 @@ def test_contained_duplicates_are_skipped_not_dropped() -> None:
     inner = ContextPiece("a.py", "a.py:5-8", 5, 8, "A.m", "python", "x\nx\nx\nx")
     packed = pack([outer, inner], 10_000)
     assert len(packed.blocks) == 1 and packed.dropped == 0
-
-
-def test_context_budget() -> None:
-    assert context_budget(8192, 1024, 500) == 6668
-    assert context_budget(100, 1024, 0) == 0
 
 
 @pytest.fixture
