@@ -1,4 +1,4 @@
-"""Ingest output contract (see plans/INTERFACES.md)."""
+"""Ingest output contract: what the walker and parsers hand to the chunker."""
 
 from __future__ import annotations
 

@@ -41,7 +41,7 @@ class _Candidate:
 
 
 def walk(root: Path, settings: Settings, on_skip: SkipHandler | None = None) -> Iterator[SourceFile]:
-    """Yield every indexable file under `root` as a SourceFile (see plans/INTERFACES.md)."""
+    """Yield every indexable file under `root` as a SourceFile."""
     root = Path(root).resolve(strict=True)
     if not root.is_dir():
         raise NotADirectoryError(str(root))

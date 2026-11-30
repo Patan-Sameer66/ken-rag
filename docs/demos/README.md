@@ -1,6 +1,6 @@
-# Demos (P13b)
+# Demos
 
-Two demos, per spec v2 §10. Both need a real Ollama with the default embedder and an LLM pulled
+Two demos. Both need a real Ollama with the default embedder and an LLM pulled
 (`ken setup`). Record them before launch; the README references `docs/demos/search.gif`.
 
 ## 1. Terminal — `search.tape`

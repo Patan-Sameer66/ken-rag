@@ -10,7 +10,7 @@ timeout_s = 60.0
 keep_alive = "10m"
 
 [embed]
-model = "nomic-embed-text"   # P6b eval decision (eval/DECISION.md)
+model = "nomic-embed-text"   # chosen by the retrieval eval (see README "Benchmarks")
 backend = "ollama"           # "ollama" | "onnx"
 batch_size = 16             # texts per /api/embed call; failed batches are split and retried
 concurrency = 2

@@ -25,8 +25,9 @@ htmlcov/
 # ken (per-project index, cache and debug log)
 .ken/
 
-# eval cache / scratch (results in eval/results/ ARE tracked)
+# eval cache / scratch and per-run results (regenerate with `ken eval`)
 eval/.cache/
+eval/results/
 
 # Clean-machine test VMs
 .vagrant/
@@ -46,3 +47,14 @@ desktop.ini
 
 # Claude Code local state (project-scoped plugins, settings) / parallel-session worktrees
 .claude/
+
+# Private working docs — kept locally, never published
+# (design specs, build plans/progress, agent instructions, personal host setup, internal eval notes)
+ken-rag-spec-*.md
+plans/
+CLAUDE.md
+AGENTS.md
+eval/DECISION.md
+eval/AGENT-BENCH.md
+scripts/setup-new-machine.sh
+vagrant/
