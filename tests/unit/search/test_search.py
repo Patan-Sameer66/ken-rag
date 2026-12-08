@@ -9,10 +9,12 @@ import pytest
 from typer.testing import CliRunner
 
 from fakes import FakeEmbedder
+from ken.chunk.types import encode_symbols
 from ken.cli.app import app
 from ken.config import load_settings
 from ken.errors import OllamaNotRunning
 from ken.models.profiles import get_profile
+from ken.search import hybrid
 from ken.search.hybrid import search
 from ken.search.query import fts_terms, plan_query
 from ken.search.symbols import find_symbol
@@ -73,6 +75,22 @@ def test_identifier_found_at_rank_one(setup) -> None:
     top = response.results[0]
     assert top.rel_path == "auth/tokens.py" and any(b.startswith("exact symbol") for b in top.explain.boosts)
     assert top.location.startswith("auth/tokens.py:")
+
+
+def _boosted(symbols: tuple[tuple[str, int, int], ...], query: str) -> tuple[float, list[str]]:
+    cand = hybrid._Candidate({"symbols": encode_symbols(symbols)})
+    hybrid._apply_symbol_boost(cand, plan_query(query), unit=1.0)
+    return cand.score, cand.boosts
+
+
+def test_class_name_boosts_its_method_chunks_when_the_class_was_split() -> None:
+    # big classes are chunked per method: no chunk carries the bare class name
+    init, init_boosts = _boosted((("Transport.__init__", 10, 40),), "Transport")
+    close, close_boosts = _boosted((("Transport.aclose", 42, 44),), "Transport")
+    whole, _ = _boosted((("Transport", 1, 50), ("Transport.__init__", 10, 40)), "Transport")
+    other, _ = _boosted((("Pool.aclose", 1, 3),), "Transport")
+    assert whole > init > close > other == 0  # class chunk > constructor > other members > unrelated
+    assert init_boosts == ["constructor of Transport"] and close_boosts == ["member of Transport"]
 
 
 def test_snake_query_finds_camel_symbol(setup) -> None:

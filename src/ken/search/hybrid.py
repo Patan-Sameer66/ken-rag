@@ -23,6 +23,11 @@ DEFAULT_CANDIDATES = 40
 DEFAULT_RRF_K = 60
 SYMBOL_BOOST = 2.0  # x 1/(rrf_k + 1): an exact symbol hit counts like rank 1 on both lists
 PARTIAL_SYMBOL_BOOST = 0.5
+# Query names a class that was split into method chunks: the constructor stands in for the class
+# (below a whole-class chunk), other methods get a smaller lift. Java/C++ ctors are `Foo.Foo` = exact.
+CONSTRUCTOR_BOOST = 1.5
+MEMBER_BOOST = 0.5
+CONSTRUCTOR_NAMES = frozenset({"__init__", "constructor", "new", "initialize", "__construct"})
 PATH_FILTER_OVERSAMPLE = 4
 DEDUPE_OVERLAP = 0.5
 RESULT_COLUMNS = [
@@ -191,9 +196,16 @@ def _apply_symbol_boost(cand: _Candidate, plan: QueryPlan, unit: float) -> None:
     names = contained | {q.rpartition(".")[2] for q in contained}  # "Store.get" also answers to "get"
     wanted = set(plan.identifiers) | ({plan.text.strip()} if " " not in plan.text.strip() else set())
     hit = sorted(wanted & names)
+    owners = {q.rpartition(".")[0]: q.rpartition(".")[2] for q in contained if "." in q}
+    member_of = sorted(wanted & owners.keys())
     if hit:
         cand.score += SYMBOL_BOOST * unit
         cand.boosts.append(f"exact symbol {hit[0]}")
+    elif member_of:  # a big class is chunked per method: its name must still find them
+        owner = member_of[0]
+        is_ctor = owners[owner] in CONSTRUCTOR_NAMES
+        cand.score += (CONSTRUCTOR_BOOST if is_ctor else MEMBER_BOOST) * unit
+        cand.boosts.append(f"{'constructor' if is_ctor else 'member'} of {owner}")
     elif {w.lower() for w in wanted} & {n.lower() for n in names}:
         cand.score += PARTIAL_SYMBOL_BOOST * unit
         cand.boosts.append("symbol (case-insensitive)")
