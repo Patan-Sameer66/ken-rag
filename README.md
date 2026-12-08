@@ -128,7 +128,8 @@ the keyword side. A cross-encoder reranker is available but off by default (the 
 `ken ask` gives the LLM the matching chunk plus an outline of the class or file around it, and a repo map
 on the first question. The model can then call `search`, `find_symbol`, `read_lines` and `grep` against the
 index, up to 6 steps. Afterwards ken checks the answer and flags any citation that points at a file or
-symbol that isn't actually there.
+symbol that isn't actually there. Every chunk the model was given is listed under the answer, cited or
+not, so you can check it even when a small model forgets to cite.
 
 Everything is stored in LanceDB under `.ken/` in your project. Re-indexing only touches files whose content
 hash changed. `ken reindex` builds a fresh index on the side and swaps it in when it's done.
