@@ -102,6 +102,11 @@ def render_sources(report: CitationReport) -> list[str]:
     return [f"[{s.number}] {s.label}" for s in report.cited]
 
 
+def render_retrieved(report: CitationReport, sources: Sequence[Source]) -> list[str]:
+    """Retrieved sources the answer did not cite: always shown, so an uncited answer can still be checked."""
+    return [f"[{s.number}] {s.label}" for s in sources if s not in report.cited]
+
+
 def _prose_lines(answer: str) -> list[str]:
     """Lines outside fenced code blocks (`x[1]` inside code is indexing, not a citation)."""
     lines, in_fence = [], False

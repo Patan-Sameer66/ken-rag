@@ -61,6 +61,16 @@ async def test_streams_all_tokens_and_shows_latency(session_parts) -> None:
 
 
 @pytest.mark.asyncio
+async def test_uncited_answer_still_shows_retrieved_sources(session_parts) -> None:
+    app = _app(session_parts, [["Configs are merged by merge_settings."]])  # no [n] at all
+    async with app.run_test() as pilot:
+        await _send(app, pilot, "how are config files merged?")
+        titles = [str(c.title) for c in app.query(Collapsible)]
+        assert any(t.startswith("Retrieved") for t in titles)
+        assert any("cites no sources" in t for t in _texts(app))
+
+
+@pytest.mark.asyncio
 async def test_follow_up_rewrite_is_shown(session_parts) -> None:
     scripts = [["Merged by `merge_settings` [1]."], ["Where is merge_settings called?"], ["Nowhere [1]."]]
     app = _app(session_parts, scripts)

@@ -10,10 +10,10 @@ from typer.testing import CliRunner
 
 from fakes import FakeEmbedder, FakeLLM
 from ken.answer import agent as agent_mod
-from ken.answer.citations import Source, check, cited_numbers
+from ken.answer.citations import Source, check, cited_numbers, render_retrieved
 from ken.answer.context import count_tokens
 from ken.answer.oneshot import prepare
-from ken.answer.prompt import FINAL_NUDGE, NOT_FOUND
+from ken.answer.prompt import CITE_REMINDER, FINAL_NUDGE, NOT_FOUND
 from ken.answer.tools import MIN_OUTPUT_TOKENS as MIN_TOOL_TOKENS
 from ken.answer.tools import ToolBox
 from ken.cli.app import app
@@ -72,6 +72,13 @@ def test_ranges_lists_and_uncited() -> None:
     assert not check(f"It is {NOT_FOUND}.", SOURCES).uncited  # an honest "not found" is fine
     assert check("It is probably in the utils module.", SOURCES).uncited
     assert not check("nothing", ()).uncited
+
+
+def test_retrieved_lines_list_what_the_answer_did_not_cite() -> None:
+    cited_one = check("Merged by `merge_settings` [1].", SOURCES)
+    assert render_retrieved(cited_one, SOURCES) == ["[2] notes.md:1-3"]
+    cited_none = check("Configs are merged in layers.", SOURCES)  # small models often skip [n]
+    assert render_retrieved(cited_none, SOURCES) == ["[1] pkg/config.py:1-5 merge_settings", "[2] notes.md:1-3"]
 
 
 def test_pdf_and_notebook_locations() -> None:
@@ -171,6 +178,14 @@ def test_oneshot_prompt_fits_window_and_has_map(project) -> None:
     assert total <= 4096 - settings.llm.answer_reserve_tokens
 
 
+def test_oneshot_prompt_repeats_citation_rule_after_question(project) -> None:
+    index, embedder, settings = project
+    llm = FakeLLM(model_info=ModelInfo(name="f", context_length=4096, supports_tools=False))
+    user = prepare(index, embedder, llm, settings, "how are config files merged?").messages[-1].content
+    assert user.rstrip().endswith(CITE_REMINDER)  # small models follow the last instruction they read
+    assert user.index("Question: how are config files merged?") < user.index(CITE_REMINDER)
+
+
 def test_oneshot_withholds_files_ignored_after_indexing(project) -> None:
     index, embedder, settings = project
     (index.root / ".kenignore").write_text("secret_dir/\n", encoding="utf-8")  # rule added after the index
@@ -210,6 +225,24 @@ def test_cli_ask_falls_back_without_tools(project, monkeypatch: pytest.MonkeyPat
     _patch_cli(monkeypatch, llm, embedder, index.root)
     result = CliRunner().invoke(app, ["ask", "what is the meaning of life?"])
     assert result.exit_code == 0 and "no tool calling" in result.output and "cites no sources" in result.output
+
+
+def test_cli_ask_shows_retrieved_chunks_when_answer_cites_nothing(project, monkeypatch: pytest.MonkeyPatch) -> None:
+    index, embedder, _ = project
+    llm = FakeLLM(token_scripts=[["Configs are merged ", "in layers by merge_settings."]])
+    _patch_cli(monkeypatch, llm, embedder, index.root)
+    result = CliRunner().invoke(app, ["ask", "--one-shot", "how are config files merged?"])
+    assert result.exit_code == 0, result.output
+    assert "cites no sources" in result.output and "Retrieved" in result.output
+    assert "pkg/config.py:1-5 merge_settings" in result.output  # the user can still check the answer
+
+
+def test_cli_ask_lists_cited_then_other_retrieved(project, monkeypatch: pytest.MonkeyPatch) -> None:
+    index, embedder, _ = project
+    llm = FakeLLM(token_scripts=[["Configs are merged by `merge_settings` [1]."]])
+    _patch_cli(monkeypatch, llm, embedder, index.root)
+    out = CliRunner().invoke(app, ["ask", "--one-shot", "how are config files merged?"]).output
+    assert out.index("Sources") < out.index("[1] pkg/config.py") < out.index("Also retrieved")
 
 
 # -- review regressions ---------------------------------------------------------------------------

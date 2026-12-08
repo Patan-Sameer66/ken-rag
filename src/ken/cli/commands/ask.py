@@ -12,7 +12,7 @@ from rich.markup import escape
 
 from ken import log
 from ken.answer.agent import run_agent, supports_tools
-from ken.answer.citations import CitationReport, Source, check, render_sources
+from ken.answer.citations import CitationReport, Source, check, render_retrieved, render_sources
 from ken.answer.oneshot import prepare, stream_answer
 from ken.cli.context import get_app_context
 from ken.config import Settings
@@ -46,7 +46,7 @@ def ask(
             llm.close()
     finally:
         getattr(embedder, "close", lambda: None)()
-    render_citations(check(text, sources))
+    render_citations(check(text, sources), sources)
 
 
 def answer(
@@ -101,13 +101,18 @@ def stream_markdown(tokens: Iterable[str]) -> str:
     return text
 
 
-def render_citations(report: CitationReport) -> None:
+def render_citations(report: CitationReport, sources: tuple[Source, ...] = ()) -> None:
     out = log.console()
     lines = render_sources(report)
     if lines:
         out.print("\n[bold]Sources[/]")
         for line in lines:
             out.print(f"  {escape(line)}", highlight=False)
+    retrieved = render_retrieved(report, sources)
+    if retrieved:
+        out.print("\n[bold]Also retrieved (not cited)[/]" if lines else "\n[bold]Retrieved context[/]")
+        for line in retrieved:
+            out.print(f"  [dim]{escape(line)}[/]", highlight=False)
     if report.invalid:
         missing = escape(", ".join(f"[{n}]" for n in report.invalid))
         out.print(f"[yellow]! cited sources that do not exist: {missing}[/]")

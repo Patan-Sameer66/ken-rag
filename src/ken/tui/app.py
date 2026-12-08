@@ -23,7 +23,7 @@ from textual.message import Message
 from textual.widget import Widget
 from textual.widgets import Collapsible, Footer, LoadingIndicator, Markdown, Static, TextArea
 
-from ken.answer.citations import render_sources
+from ken.answer.citations import render_retrieved, render_sources
 from ken.errors import KenError
 from ken.log import get_logger
 from ken.tui.session import ChatSession, Turn
@@ -262,6 +262,10 @@ class ChatApp(App[None]):
         lines = render_sources(turn.report)
         if lines:
             self._log(Collapsible(text("\n".join(lines)), title=f"Sources ({len(lines)})", collapsed=True))
+        retrieved = render_retrieved(turn.report, turn.sources)
+        if retrieved:
+            title = "Also retrieved, not cited" if lines else "Retrieved context"
+            self._log(Collapsible(text("\n".join(retrieved)), title=f"{title} ({len(retrieved)})", collapsed=True))
         for warning in _warnings(turn):
             self._log(text(warning, "warn"))
         self.busy = False

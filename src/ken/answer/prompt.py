@@ -31,7 +31,10 @@ AGENT_SYSTEM = (
     f"exactly in `backticks`; if the sources do not contain the answer, say it is {NOT_FOUND}."
 )
 
-FINAL_NUDGE = "Tool budget used up. Answer now from the sources above, citing [n]."
+# Repeated after the question: small models follow the last instruction they read, not the system prompt.
+CITE_REMINDER = "Answer from the sources above. End each sentence about the code with its source number, e.g. [1]."
+
+FINAL_NUDGE ="Tool budget used up. Answer now from the sources above, citing [n]."
 
 
 @dataclass(frozen=True)
@@ -57,6 +60,7 @@ def grounded_messages(question: str, context: str, repo_map: str = "") -> list[M
         parts.append(repo_map)
     parts.append("Sources:\n\n" + (context or "(no matching sources were found)"))
     parts.append(f"Question: {question}")
+    parts.append(CITE_REMINDER)
     return [Message("system", GROUNDED_SYSTEM), Message("user", "\n\n".join(parts))]
 
 
